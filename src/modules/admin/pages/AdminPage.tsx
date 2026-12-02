@@ -49,7 +49,7 @@ function AdminDashboard({ user }: { user: User }) {
   }, {});
 
   const quickLinks: QuickLink[] = [
-    { to: '/settings/bank-accounts', label: 'Cuentas bancarias', description: 'Cuentas para cotizaciones', icon: Landmark },
+    { to: '/settings/bank-accounts', label: 'Cuentas y billeteras', description: 'Bancos, Yape y Plin para recibir pagos', icon: Landmark },
     { to: '/companies', label: 'Empresas', description: 'Entidades fiscales y RUC', icon: Building2 },
     { to: '/users', label: 'Usuarios', description: 'Accesos y roles', icon: Shield },
     { to: '/branches', label: 'Sucursales', description: 'Tiendas y operación aislada', icon: GitBranch },

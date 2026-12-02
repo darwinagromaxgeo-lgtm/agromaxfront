@@ -30,6 +30,21 @@ test('no payment accounts are fabricated when the issuer has not configured them
  const definition=buildDocDefinition({quote,products:[],company:{...company,bankAccounts:[]}});assert.ok(!JSON.stringify(definition.content).includes('FORMAS DE PAGO'));
 });
 
+test('Yape and Plin are printed as wallets with a phone and holder, without a CCI or inactive accounts',async()=>{
+ const wallets=[{type:'YAPE',bank:'Yape',currency:'PEN',accountNumber:'900000001',holder:'Titular Yape',isActive:true},{type:'PLIN',bank:'Plin',currency:'PEN',accountNumber:'900000002',holder:'Titular Plin',isActive:true},{type:'YAPE',bank:'Yape',currency:'PEN',accountNumber:'900000003',holder:'No mostrar',isActive:false}];
+ for(const accounts of [wallets,[company.bankAccounts[0],...wallets]]){
+  const issuer={...company,bankAccounts:accounts};
+  const note=saleNoteDocument({sale:{id:'wallet-sale',noteSeries:'NV03',noteNumber:16,date:'2026-11-21T15:00:00Z',total:991,items,payments:[],voucherType:'NONE'},companies:[issuer],products:[],branchId:'sausal'});
+  for(const definition of [buildDocDefinition({quote,company:issuer,products:[]}),buildBillingPrintDefinition(note,'A4')]){
+   const text=JSON.stringify(definition.content);
+   for(const value of ['Billetera digital','Celular','Yape (PEN)','Plin (PEN)','900000001','900000002','Titular Yape','Titular Plin'])assert.ok(text.includes(value),value);
+   assert.ok(!text.includes('900000003'));assert.ok(!text.includes('No mostrar'));
+   if(accounts===wallets)assert.ok(!/"text":"CCI:?"/.test(text),'Wallet-only documents have no bank or CCI table');
+   const bytes=await pdfMake.createPdf(definition).getBuffer();assert.equal(bytes.subarray(0,5).toString(),'%PDF-');
+  }
+ }
+});
+
 test('long quotations and bank tables paginate with real PDF fonts',async()=>{
  const long={...quote,items:Array.from({length:65},(_,i)=>({...items[0],productId:'long'+i,productName:'Producto '+i+' con descripción extensa '.repeat(8)})),total:6435};
  const definition=buildDocDefinition({quote:long,products:[],company});const bytes=await pdfMake.createPdf(definition).getBuffer();assert.ok(bytes.length>10000);

@@ -104,6 +104,37 @@ test('the count table keeps hidden values, saves only entered products and refre
   assert.equal(h.closes(), 1);
 });
 
+test('voice review only prepares a physical count and stock is saved once through the audited batch flow', async t => {
+  const h = await harness(t, 'StockCountModal', { startWithVoice: true });
+  const click = label => act(() => h.button(label).props.onClick());
+  const input = label => h.tree.root.findByProps({ 'aria-label': label });
+  h.change(input('Stock físico final de Producto sin contar'), '3');
+  h.change(input('Texto del inventario por voz'), 'Abono Maíz, stock diez');
+  assert.equal(h.button('Guardar conteo').props.disabled, true); await h.submit(); assert.equal(h.writes.length, 0);
+  click('Buscar coincidencias'); click('Agregar al conteo'); assert.equal(h.writes.length, 0);
+  act(() => input('Confirmar nombre y presentación 1').props.onChange({ target: { checked: true } }));
+  click('Agregar al conteo');
+  assert.equal(input('Stock físico final de Abono Maíz').props.value, '10');
+  assert.equal(input('Stock físico final de Producto sin contar').props.value, '3');
+  assert.equal(h.stock.get('p1'), 60); assert.equal(h.writes.length, 0); assert.equal(h.button('Guardar conteo').props.disabled, false);
+  await h.submit();
+  assert.equal(h.writes.length, 1);
+  assert.deepEqual(h.writes[0].items.map(item => [item.productId, item.type, item.movementKind, item.expectedQuantity, item.quantity]), [['p3', 'SET', 'COUNT', 4, 3], ['p1', 'SET', 'COUNT', 60, 10]]);
+});
+
+test('discarding a voice draft or changing the company never applies its suggestions', async t => {
+  const h = await harness(t, 'StockCountModal', { startWithVoice: true, companies: [{ id: 'company-1', name: 'Agromax' }, { id: 'company-2', name: 'Otra empresa' }] });
+  h.change(h.tree.root.findByProps({ 'aria-label': 'Texto del inventario por voz' }), 'Abono Maíz stock diez');
+  act(() => h.button('Descartar dictado').props.onClick());
+  assert.equal(h.tree.root.findByProps({ 'aria-label': 'Stock físico final de Abono Maíz' }).props.value, '');
+  assert.equal(h.writes.length, 0);
+  act(() => h.button('Dictar inventario').props.onClick());
+  h.change(h.tree.root.findByProps({ 'aria-label': 'Texto del inventario por voz' }), 'Abono Maíz stock cinco');
+  h.change(h.tree.root.findByType('select'), 'company-2');
+  assert.equal(h.tree.root.findByProps({ 'aria-label': 'Texto del inventario por voz' }).props.value, '');
+  assert.equal(h.writes.length, 0);
+});
+
 test('folding a category retains its typed quantities and a matching count can be saved', async t => {
   const h = await harness(t, 'StockCountModal');
   h.change(h.tree.root.findByProps({ 'aria-label': 'Stock físico final de Abono Maíz' }), '60');

@@ -13,22 +13,22 @@ export function useCreateProduct() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: productService.create,
-    onSuccess: async () => {
-      await Promise.all(['products', 'stock', 'stock-alerts', 'stock-availability', 'kardex', 'stock-movements'].map(key =>
+    onSuccess: async (product) => {
+      await Promise.all(['products', 'product-catalog-review', 'stock', 'stock-alerts', 'stock-availability', 'kardex', 'stock-movements'].map(key =>
         qc.invalidateQueries({ queryKey: [key] }),
       ));
-      toast.success('Producto creado');
+      toast.success(product.catalogStatus === 'PENDING_REVIEW' ? 'Producto guardado en Por completar' : 'Producto creado');
     },
     onError: (err: any) => { const msg = err.response?.data?.message; toast.error(Array.isArray(msg) ? msg[0] : msg || 'Error'); },
   });
 }
 export function useUpdateProduct() {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: ({ id, data }: { id: string; data: any }) => productService.update(id, data), onSuccess: () => { qc.invalidateQueries({ queryKey: ['products'] }); toast.success('Producto actualizado'); } });
+  return useMutation({ mutationFn: ({ id, data }: { id: string; data: any }) => productService.update(id, data), onSuccess: () => { qc.invalidateQueries({ queryKey: ['products'] }); qc.invalidateQueries({ queryKey: ['product-catalog-review'] }); toast.success('Producto actualizado'); } });
 }
 export function useDeleteProduct() {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: productService.delete, onSuccess: () => { qc.invalidateQueries({ queryKey: ['products'] }); toast.success('Producto desactivado'); } });
+  return useMutation({ mutationFn: productService.delete, onSuccess: () => { qc.invalidateQueries({ queryKey: ['products'] }); qc.invalidateQueries({ queryKey: ['product-catalog-review'] }); toast.success('Producto desactivado'); } });
 }
 export function usePriceFloorAlerts(enabled = true) {
   return useQuery({

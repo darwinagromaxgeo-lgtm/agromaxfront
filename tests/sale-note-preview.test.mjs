@@ -70,3 +70,18 @@ test('fractional quantities remain exact in the preview and commercial PDF',()=>
   const json=JSON.stringify(buildBillingPrintDefinition(document,'A4'));
   assert.ok(html.includes('0.125'));assert.ok(json.includes('0.125'));assert.ok(!json.includes('"text":"0.13"'));
 });
+
+test('wallet-only A4 notes show the same Yape and Plin phones in the preview and PDF without a CCI column',()=>{
+  const document=note();document.issuerBankAccounts=[
+    {type:'YAPE',bank:'Yape',currency:'PEN',accountNumber:'900000001',holder:'Titular Yape',isActive:true},
+    {type:'PLIN',bank:'Plin',currency:'PEN',accountNumber:'900000002',holder:'Titular Plin',isActive:true},
+    {type:'PLIN',bank:'Plin',currency:'PEN',accountNumber:'900000003',holder:'Inactivo',isActive:false},
+  ];
+  const html=renderToStaticMarkup(React.createElement(BillingDocumentPaper,{document,format:'A4'}));
+  const json=JSON.stringify(buildBillingPrintDefinition(document,'A4'));
+  for(const value of ['Billetera digital','Celular','Yape','Plin','900000001','900000002','Titular Yape','Titular Plin']){
+    assert.ok(html.includes(value),'preview: '+value);assert.ok(json.includes(value),'PDF: '+value);
+  }
+  assert.ok(!html.includes('<th>CCI</th>'));assert.ok(!/"text":"CCI:?"/.test(json));
+  assert.ok(!html.includes('900000003'));assert.ok(!json.includes('900000003'));
+});

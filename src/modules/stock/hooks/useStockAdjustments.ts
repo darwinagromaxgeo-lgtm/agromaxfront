@@ -12,6 +12,7 @@ export function useCreateStockAdjustment() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['stock-adjustments'] });
       qc.invalidateQueries({ queryKey: ['stock'] });
+      qc.invalidateQueries({ queryKey: ['product-catalog-review'] });
       qc.invalidateQueries({ queryKey: ['stock-alerts'] });
       qc.invalidateQueries({ queryKey: ['kardex'] });
       qc.invalidateQueries({ queryKey: ['stock-movements'] });
@@ -39,7 +40,7 @@ export function useCreateStockAdjustmentBatch() {
   return useMutation({
     mutationFn: stockAdjustmentService.createBatch,
     onSuccess: (result) => {
-      for (const key of ['stock-adjustments', 'stock', 'stock-alerts', 'kardex', 'stock-movements', 'product-lots', 'product-lots-expiring', 'stock-availability']) {
+      for (const key of ['stock-adjustments', 'stock', 'product-catalog-review', 'stock-alerts', 'kardex', 'stock-movements', 'product-lots', 'product-lots-expiring', 'stock-availability']) {
         qc.invalidateQueries({ queryKey: [key] });
       }
       const count = result.adjustments.length;

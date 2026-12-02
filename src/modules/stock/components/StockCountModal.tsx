@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Mic, Search, X } from 'lucide-react';
 import { Modal } from '../../../shared/components/Modal';
 import type { Category, Company, Product } from '../../../shared/types';
+import { productPresentation } from '../../../shared/utils/productPresentation';
 import { useStockAdjustmentSession } from '../hooks/useStockAdjustmentSession';
 import { adjustmentPreview, formatStockQuantity, type StockAdjustmentRow } from '../utils/stockAdjustment';
 import { stockCountGroups, stockCountSummary, updateStockCount } from '../utils/stockCount';
+import { VoiceInventoryPanel } from './VoiceInventoryPanel';
 import { StockAdjustmentCompany, StockAdjustmentFeedback } from './StockAdjustmentFeedback';
 
 interface Props {
@@ -14,11 +16,14 @@ interface Props {
   companyId: string;
   branchName: string;
   onClose: () => void;
+  startWithVoice?: boolean;
 }
 
-export function StockCountModal({ companies, products, categories, companyId, branchName, onClose }: Props) {
+export function StockCountModal({ companies, products, categories, companyId, branchName, onClose, startWithVoice = false }: Props) {
   const session = useStockAdjustmentSession(products, companyId);
   const [rows, setRows] = useState<StockAdjustmentRow[]>([]);
+  const [showVoice, setShowVoice] = useState(startWithVoice);
+  const [voicePending, setVoicePending] = useState(false);
   const [search, setSearch] = useState('');
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [reason, setReason] = useState('Conteo físico de inventario');
@@ -33,6 +38,7 @@ export function StockCountModal({ companies, products, categories, companyId, br
   };
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (voicePending) { session.setError('Revisa y agrega las filas del dictado o descártalo antes de guardar.'); return; }
     if (await session.save(rows, reason.trim() || 'Conteo físico de inventario', true)) onClose();
   };
   const toggle = (id: string) => setCollapsed(previous => {
@@ -56,14 +62,19 @@ export function StockCountModal({ companies, products, categories, companyId, br
       <button type="button" onClick={close} disabled={session.pending} className="px-4 py-2.5 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50">Cancelar</button>
       <div className="flex items-center gap-3">
         <span className="hidden sm:block text-xs text-gray-500">{summary.changed} {summary.changed === 1 ? 'con diferencia' : 'con diferencias'}</span>
-        <button type="submit" form="stock-count-form" disabled={!session.ready || !summary.valid || rows.length > 1000 || session.pending || session.needsReview} className="px-5 py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-sm font-semibold disabled:opacity-40">
+        <button type="submit" form="stock-count-form" disabled={!session.ready || !summary.valid || rows.length > 1000 || session.pending || session.needsReview || voicePending} className="px-5 py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-sm font-semibold disabled:opacity-40">
           {session.pending ? 'Guardando conteo...' : 'Guardar conteo'}
         </button>
       </div>
     </div>}>
     <form id="stock-count-form" onSubmit={submit} className="space-y-4">
-      <StockAdjustmentCompany session={session} companies={companies} onChange={value => { session.changeCompany(value); setRows([]); }} />
+      <StockAdjustmentCompany session={session} companies={companies} onChange={value => { setVoicePending(false); session.changeCompany(value); setRows([]); }} />
       <StockAdjustmentFeedback session={session} onRefresh={refresh} />
+      <button type="button" disabled={session.pending} onClick={() => { setShowVoice(previous => !previous); setVoicePending(false); }} className="flex items-center gap-2 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm font-semibold text-primary-800 disabled:opacity-40"><Mic size={16} />{showVoice ? 'Descartar dictado' : 'Dictar inventario'}</button>
+      {showVoice && <VoiceInventoryPanel key={session.companyId} products={products} existingRows={rows} disabled={!session.ready || session.pending || session.needsReview} onPendingChange={setVoicePending} onApply={recognized => {
+        setRows(previous => recognized.reduce((current, item) => updateStockCount(current, item.productId, item.quantity, session.currentQuantities.get(item.productId) ?? 0), previous));
+        session.setError('');
+      }} />}
       <div className="relative">
         <Search size={19} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500" />
         <input aria-label="Buscar productos del conteo" type="search" value={search} onChange={event => { setSearch(event.target.value); setCollapsed(new Set()); }} onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }} placeholder="Buscar por nombre, proveedor o categoría..." className="w-full bg-gray-50 border border-gray-100 rounded-xl pl-11 pr-10 py-3.5 text-sm focus:ring-2 focus:ring-orange-200 outline-none" />
@@ -95,7 +106,7 @@ export function StockCountModal({ companies, products, categories, companyId, br
               return <tr key={product.id} className={`border-t border-gray-100 ${row ? 'bg-orange-50/30' : 'bg-white'}`}>
                 <td className="px-3 sm:px-5 py-4">
                   <div className="font-semibold text-gray-800 leading-snug break-words">{product.name}</div>
-                  <div className="text-xs text-gray-500 mt-1">{[product.supplier, product.unit].filter(Boolean).join(' · ')}</div>
+                  <div className="text-xs text-gray-500 mt-1">{[product.supplier, productPresentation(product)?.label, product.unit].filter(Boolean).join(' · ')}</div>
                 </td>
                 <td className={`px-2 sm:px-4 py-4 text-right font-semibold tabular-nums ${current === 0 ? 'text-red-600' : 'text-gray-800'}`}>
                   {session.ready ? formatStockQuantity(current) : '—'}

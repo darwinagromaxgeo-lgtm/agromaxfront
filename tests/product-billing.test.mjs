@@ -32,8 +32,12 @@ async function mount(t, page, restricted = false) {
   const company = { id: 'company', name: 'Empresa de prueba', ruc: '20600000001', isActive: true };
   const writes = [], errors = [];
   const wrap = data => ({ data: { data } });
-  const api = { get: async route => {
-    if (route === '/products') return wrap({ data: [product], total: 1 });
+  const api = { get: async (route, config = {}) => {
+    if (route === '/products') {
+      const rows = [product].filter(item => (config.params?.isActive === undefined || item.isActive === config.params.isActive) && (!config.params?.search || new RegExp(config.params.search, 'i').test(item.name)));
+      return wrap({ data: rows, total: rows.length });
+    }
+    if (route === '/products/catalog-review') return wrap({ data: [], total: 0, summary: { active: 1, pending: 0, complete: 1, withoutStock: 0 } });
     if (route === '/companies') return wrap([company]);
     if (route === '/categories') return wrap([{ id: 'category', name: 'Categoría', isActive: true }]);
     if (route === '/units') return wrap([{ id: 'unit', name: 'UND', isActive: true }]);
@@ -43,7 +47,7 @@ async function mount(t, page, restricted = false) {
     if (route === '/billing/status') return wrap({ ready: true, issuerRuc: company.ruc, supportedDocumentTypes: ['BOLETA', 'FACTURA'] });
     return wrap({ data: [], total: 0 });
   } };
-  for (const method of ['post', 'put', 'patch', 'delete']) api[method] = async (route, data) => { writes.push({ method, route, data }); if (route === '/products/product') Object.assign(product, data); return wrap({ ...product, ...data }); };
+  for (const method of ['post', 'put', 'patch', 'delete']) api[method] = async (route, data) => { writes.push({ method, route, data }); if (route === '/products/product') Object.assign(product, data); if (route === '/products' && method === 'post') return wrap({ ...data, id: 'new-product', catalogStatus: data.saveAsPending ? 'PENDING_REVIEW' : 'READY' }); return wrap({ ...product, ...data }); };
   const cache = new Map();
   const load = filename => {
     if (cache.has(filename)) return cache.get(filename).exports;
@@ -57,7 +61,7 @@ async function mount(t, page, restricted = false) {
         const target = path.resolve(path.dirname(filename), specifier);
         if (target === path.join(base, 'src/shared/services/api')) return { api };
         if (target === path.join(base, 'src/app/providers/AuthProvider')) return { useAuth: () => ({ user: { role: 'ADMIN' }, selectedBranch: { id: 'branch', name: 'Sausal', companyIds: ['company'], defaultCompanyId: 'company' } }) };
-        if (target === path.join(base, 'src/shared/components/Modal')) return { Modal: ({ isOpen, children }) => isOpen ? React.createElement('section', {}, children) : null };
+        if (target === path.join(base, 'src/shared/components/Modal')) return { Modal: ({ isOpen, children, footer }) => isOpen ? React.createElement('section', {}, children, footer) : null };
         const dependency = [target + '.ts', target + '.tsx'].find(existsSync); if (dependency) return load(dependency);
       }
       return original(specifier);
@@ -104,4 +108,27 @@ test('POS keeps restricted products selectable and disables fiscal voucher choic
   await act(async () => buttons().find(button => text(button).trim() === 'Factura').props.onClick());
   assert.match(h.errors.at(-1), /no están habilitados/);
   assert.equal(h.writes.length, 0);
+});
+
+test('the pending tab is available inside Products and keeps ordinary editing intact', async t => {
+  const h = await mount(t, 'ProductsPage');
+  await h.click('Por completar');
+  assert.ok(text(h.tree.root).includes('Por completar · Sausal'));
+  assert.ok(h.tree.root.findByProps({ 'aria-label': 'Motivo pendiente' }));
+  assert.equal(h.tree.root.findAllByProps({ title: 'Editar' }).length, 0);
+  await h.click('Activos');
+  assert.ok(h.tree.root.findAllByProps({ title: 'Editar' }).length > 0);
+  assert.equal(h.writes.length, 0);
+});
+
+test('a product saved from the quick form opens the pending tab for later completion', async t => {
+  const h = await mount(t, 'ProductsPage');
+  await act(async () => h.tree.root.findByProps({ 'aria-label': 'Nuevo producto' }).props.onClick()); await h.settle();
+  await act(async () => h.tree.root.findByProps({ 'aria-label': 'Nombre y presentación' }).props.onChange({ target: { value: 'Producto pendiente único' } }));
+  assert.equal(h.tree.root.findAllByType('button').find(button => text(button).trim() === 'Guardar pendiente').props.disabled, true, 'Wait until the duplicate-name check uses the current name');
+  await act(async () => new Promise(resolve => setTimeout(resolve, 320))); await h.settle();
+  await h.click('Guardar pendiente');
+  assert.equal(h.writes.length, 1); assert.equal(h.writes[0].data.saveAsPending, true); assert.equal(h.writes[0].data.branchId, 'branch');
+  assert.ok(text(h.tree.root).includes('Por completar · Sausal'));
+  assert.equal(h.tree.root.findAllByProps({ 'aria-label': 'Nombre y presentación' }).length, 0);
 });

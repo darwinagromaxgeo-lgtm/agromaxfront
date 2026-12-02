@@ -48,6 +48,8 @@ export function buildCommercialDocument(params: CommercialDocumentParams): any {
   const title = quotation ? 'COTIZACIÓN' : 'NOTA DE VENTA';
   const totals = commercialTaxTotals(items);
   const accounts = (company?.bankAccounts || []).filter(account => account.isActive);
+  const wallets = accounts.filter(account => account.type === 'YAPE' || account.type === 'PLIN');
+  const banks = accounts.filter(account => account.type !== 'YAPE' && account.type !== 'PLIN');
   const initialPayments = commercialPaymentTotals(total, params.payments);
   const itemRows: any[][] = items.map((item, index) => [
     { text: String(index + 1), alignment: 'center' }, { text: item.description },
@@ -121,10 +123,14 @@ export function buildCommercialDocument(params: CommercialDocumentParams): any {
       ], columnGap: 12, margin: [0, 0, 0, 17] },
       ...(accounts.length ? [
         { text: 'FORMAS DE PAGO', alignment: 'center', fontSize: 9, bold: true, margin: [0, 5, 0, 5] },
-        { table: { headerRows: 1, dontBreakRows: true, widths: [88, 113, 124, '*'], body: [
+        ...(banks.length ? [{ table: { headerRows: 1, dontBreakRows: true, widths: [88, 113, 124, '*'], body: [
           ['', 'Cuenta:', 'CCI:', 'Titular:'].map(text => ({ text, bold: true, alignment: 'center', fillColor: LIGHT_GREEN })),
-          ...accounts.map(account => [{ text: `${account.bank} (${account.currency})`, bold: true }, { text: account.accountNumber }, { text: account.cci || '—' }, { text: account.holder }].map(cell => ({ ...cell, alignment: 'center', fontSize: 8 }))),
-        ] }, layout: { ...lines, hLineColor: () => GREEN, vLineColor: () => GREEN } },
+          ...banks.map(account => [{ text: `${account.bank} (${account.currency})`, bold: true }, { text: account.accountNumber }, { text: account.cci || '—' }, { text: account.holder }].map(cell => ({ ...cell, alignment: 'center', fontSize: 8 }))),
+        ] }, layout: { ...lines, hLineColor: () => GREEN, vLineColor: () => GREEN } }] : []),
+        ...(wallets.length ? [{ margin: [0, banks.length ? 6 : 0, 0, 0], table: { headerRows: 1, dontBreakRows: true, widths: [88, 113, '*'], body: [
+          ['Billetera digital', 'Celular', 'Titular'].map(text => ({ text, bold: true, alignment: 'center', fillColor: LIGHT_GREEN })),
+          ...wallets.map(account => [{ text: `${account.type === 'YAPE' ? 'Yape' : 'Plin'} (PEN)`, bold: true }, { text: account.accountNumber, bold: true }, { text: account.holder }].map(cell => ({ ...cell, alignment: 'center', fontSize: 9 }))),
+        ] }, layout: { ...lines, hLineColor: () => GREEN, vLineColor: () => GREEN } }] : []),
       ] : []),
       ...(quotation ? [
         { text: 'Sin otro particular me despido pendiente de su requerimiento.', alignment: 'center', fontSize: 8, margin: [0, 14, 0, 5] },

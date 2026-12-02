@@ -10,7 +10,7 @@ export function stockCountGroups(products: Product[], categories: Category[], se
   for (const product of products) {
     if (!product.isActive) continue;
     const category = names.get(product.categoryId) || 'Sin categoría';
-    const haystack = searchable([product.name, product.supplier, product.activeIngredient, ...(product.activeIngredients || []).map(item => item.name), category].filter(Boolean).join(' '));
+    const haystack = searchable([product.name, product.presentation, product.supplier, product.activeIngredient, ...(product.activeIngredients || []).map(item => item.name), category].filter(Boolean).join(' '));
     if (!terms.every(term => haystack.includes(term))) continue;
     const id = names.has(product.categoryId) ? product.categoryId : '__uncategorized';
     if (!groups.has(id)) groups.set(id, { id, name: category, products: [] });

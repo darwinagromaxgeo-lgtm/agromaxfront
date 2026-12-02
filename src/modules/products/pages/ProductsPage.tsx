@@ -15,6 +15,8 @@ import { useSearchParams } from 'react-router-dom';
 import { Plus, Search, Edit2, Trash2, ChevronDown, ChevronUp, Copy, X, Layers, Download, Upload, Truck, Package, Camera, Image, SlidersHorizontal, Check, Pencil, PowerOff } from 'lucide-react';
 import { ProductSuppliersModal } from '../components/ProductSuppliersModal';
 import { ProductCatalogReview } from '../components/ProductCatalogReview';
+import { PendingProductsPanel } from '../components/PendingProductsPanel';
+import { NewProductModal } from '../components/NewProductModal';
 import { stockService } from '../../stock/services/stockService';
 import toast from 'react-hot-toast';
 import * as XLSX from 'xlsx';
@@ -50,7 +52,7 @@ export function ProductsPage() {
   const canManageProducts = user?.role === 'ADMIN';
   const [searchParams, setSearchParams] = useSearchParams();
   const page = Number(searchParams.get('page') || '1');
-  const activeTab = (searchParams.get('tab') || 'active') as 'active' | 'inactive';
+  const activeTab = (searchParams.get('tab') || 'active') as 'active' | 'inactive' | 'pending';
   const sortOrder = searchParams.get('sort') === 'desc' ? 'desc' : searchParams.get('sort') === 'recent' ? 'recent' : 'asc';
   const billingFilter = searchParams.get('billing') || '';
   const unitFilter = searchParams.get('unit') || '';
@@ -82,7 +84,7 @@ export function ProductsPage() {
   const [lotForm, setLotForm] = useState({ companyId: '', lotNumber: '', expirationDate: '', quantity: '' });
 
   const queryClient = useQueryClient();
-  const { data, isLoading } = useProducts({ page, limit: 20, search: debouncedSearch, activeIngredient: debouncedIngredient || undefined, isActive: activeTab === 'active', supplier: debouncedSupplier || undefined, unit: unitFilter || undefined, sort: sortOrder === 'recent' ? undefined : sortOrder, billingEnabled: billingFilter ? billingFilter === 'true' : undefined });
+  const { data, isLoading } = useProducts({ page, limit: 20, search: debouncedSearch, activeIngredient: debouncedIngredient || undefined, isActive: activeTab === 'active', supplier: debouncedSupplier || undefined, unit: unitFilter || undefined, sort: sortOrder === 'recent' ? undefined : sortOrder, billingEnabled: billingFilter ? billingFilter === 'true' : undefined }, { enabled: activeTab !== 'pending' });
   const { data: priceTiers } = usePriceTiers();
   const { data: categories } = useCategories();
   const { data: companies } = useCompanies();
@@ -670,25 +672,26 @@ export function ProductsPage() {
     <div>
       {/* Header */}
       <div className="mb-5">
-        <div className="flex items-center justify-between gap-3 mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
           <div className="flex items-center gap-3 flex-wrap">
             <h1 className="text-2xl font-bold text-gray-800">Productos</h1>
-            {data?.total !== undefined && (
+            {activeTab !== 'pending' && data?.total !== undefined && (
               <span className="px-2.5 py-0.5 bg-primary-100 text-primary-700 text-sm font-semibold rounded-full">
                 {data.total.toLocaleString()} {activeTab === 'active' ? 'activos' : 'desactivados'}
               </span>
             )}
             <div className="flex rounded-lg border border-gray-200 overflow-hidden text-sm">
-              <button onClick={() => setParams({ tab: 'active', page: '' })} className={`px-3 py-1 font-medium transition-colors ${activeTab === 'active' ? 'bg-primary-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>Activos</button>
-              <button onClick={() => setParams({ tab: 'inactive', page: '' })} className={`px-3 py-1 font-medium transition-colors ${activeTab === 'inactive' ? 'bg-red-500 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>Desactivados</button>
+              <button aria-pressed={activeTab === 'active'} onClick={() => setParams({ tab: 'active', page: '' })} className={`px-3 py-1 font-medium transition-colors ${activeTab === 'active' ? 'bg-primary-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>Activos</button>
+              <button aria-pressed={activeTab === 'inactive'} onClick={() => setParams({ tab: 'inactive', page: '' })} className={`px-3 py-1 font-medium transition-colors ${activeTab === 'inactive' ? 'bg-red-500 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>Desactivados</button>
+              <button aria-pressed={activeTab === 'pending'} onClick={() => setParams({ tab: 'pending', page: '' })} className={`px-3 py-1 font-medium transition-colors ${activeTab === 'pending' ? 'bg-amber-500 text-gray-950' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>Por completar</button>
             </div>
           </div>
-          {canManageProducts && <button onClick={openCreate} className="flex items-center gap-2 px-3 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 text-sm font-medium">
+          {canManageProducts && <button aria-label="Nuevo producto" onClick={openCreate} disabled={!selectedBranch} className="flex items-center gap-2 px-3 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50 text-sm font-medium">
             <Plus size={16} /> <span className="hidden sm:inline">Nuevo Producto</span><span className="sm:hidden">Nuevo</span>
           </button>}
         </div>
         {/* Secondary actions — scrollable on mobile */}
-        <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 lg:mx-0 lg:px-0 scrollbar-hide">
+        <div className={`${activeTab === 'pending' ? 'hidden' : 'flex'} gap-2 overflow-x-auto pb-1 -mx-4 px-4 lg:mx-0 lg:px-0 scrollbar-hide`}>
           <button onClick={handleExport} className="flex items-center gap-1.5 px-3 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 text-sm whitespace-nowrap flex-shrink-0"><Download size={15} /> Exportar</button>
           {canManageProducts && <button onClick={() => fileInputRef.current?.click()} className="flex items-center gap-1.5 px-3 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 text-sm whitespace-nowrap flex-shrink-0"><Upload size={15} /> Importar</button>}
           {canManageProducts && <button onClick={openBulk} className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm whitespace-nowrap flex-shrink-0"><Layers size={15} /> Carga Masiva</button>}
@@ -696,7 +699,8 @@ export function ProductsPage() {
         </div>
       </div>
 
-      {data?.data?.some(item => item.catalogStatus === 'PENDING_REVIEW') && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Los productos importados están en el catálogo. Abre «Editar» para completar precios, unidad e IGV antes de venderlos. El conteo del Excel aún no se ha aplicado al stock.</div>}
+      {activeTab === 'pending' ? (selectedBranch ? <PendingProductsPanel key={selectedBranch.id} branch={selectedBranch} companies={branchComps} tiers={tiers} categories={cats} units={allUnits} canManage={canManageProducts} /> : <p className="p-6 text-gray-600">Selecciona una sucursal para revisar sus productos.</p>) : <>
+      {data?.data?.some(item => item.catalogStatus === 'PENDING_REVIEW') && <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Hay productos con datos pendientes. Revisa sus motivos en la pestaña «Por completar».</div>}
       {/* Filtros */}
       <div className="mb-4 space-y-2">
         {/* Fila principal: buscador + botón filtros (mobile) */}
@@ -886,7 +890,9 @@ export function ProductsPage() {
       </div>
 
       <Pagination page={page} totalPages={Math.ceil(total / 20)} onPageChange={(p) => setParams({ page: p > 1 ? String(p) : '' })} />
-      <Modal isOpen={canManageProducts && showModal} onClose={() => setShowModal(false)} title={editing ? 'Editar Producto' : 'Nuevo Producto'} size="lg">
+      </>}
+      {canManageProducts && showModal && !editing && selectedBranch && <NewProductModal branch={selectedBranch} companies={Array.isArray(companies) ? companies : []} categories={cats} tiers={tiers} units={allUnits} onClose={() => setShowModal(false)} onCreated={product => { setShowModal(false); if (product.catalogStatus === 'PENDING_REVIEW') setParams({ tab: 'pending', page: '' }); }} />}
+      <Modal isOpen={canManageProducts && showModal && !!editing} onClose={() => setShowModal(false)} title="Editar Producto" size="lg">
         <form onSubmit={handleSubmit} className="space-y-4">
           {editing && <ProductCatalogReview product={editing} />}
           {editing && (

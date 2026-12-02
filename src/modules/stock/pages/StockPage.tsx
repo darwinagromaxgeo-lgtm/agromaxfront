@@ -1,5 +1,7 @@
 import { WriteAccess } from '../../../shared/components/WriteAccess';
 import React, { useState, useRef } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { productService } from '../../products/services/productService';
 import { Link } from 'react-router-dom';
 import { useStock, useStockAlerts, useTransferStock } from '../hooks/useStock';
 import { useStockAdjustments, useCreateStockAdjustment } from '../hooks/useStockAdjustments';
@@ -10,7 +12,7 @@ import { Modal } from '../../../shared/components/Modal';
 import { Pagination } from '../../../shared/components/Pagination';
 import { SearchableSelect } from '../../../shared/components/SearchableSelect';
 import {
-  Package, ArrowRightLeft, AlertTriangle, Trash2, Plus, ClipboardList,
+  Package, ArrowRightLeft, AlertTriangle, Trash2, Plus, ClipboardList, Mic,
   ChevronDown, ChevronUp, Search, CalendarClock, Boxes,
   FileSpreadsheet, Download, Upload, SlidersHorizontal, Truck, X,
 } from 'lucide-react';
@@ -31,6 +33,7 @@ export function StockPage() {
   const [showTransfer, setShowTransfer] = useState(false);
   const [showAdjustment, setShowAdjustment] = useState(false);
   const [showCount, setShowCount] = useState(false);
+  const [countVoiceMode, setCountVoiceMode] = useState(false);
   const [adjPage, setAdjPage] = useState(1);
   const [showLowStockDetail, setShowLowStockDetail] = useState(false);
   const [showAllLowStock, setShowAllLowStock] = useState(false);
@@ -51,7 +54,8 @@ export function StockPage() {
   const { data: categoriesData } = useCategories();
   const categories = Array.isArray(categoriesData) ? categoriesData : [];
   const { data: productsData } = useProducts({ limit: 200, sort: 'asc' });
-  const { data: allProductsData } = useProducts({ limit: 1000, sort: 'asc' });
+  const catalog = useQuery({ queryKey: ['products', 'inventory-catalog'], queryFn: () => productService.getCatalogSnapshot() });
+  const allProductsData = catalog.data;
   const { data, isLoading } = useStock(companyId, { page: 1, limit: 1000 });
   const { data: alerts } = useStockAlerts(companyId, 10);
   const transferStock = useTransferStock();
@@ -349,9 +353,10 @@ export function StockPage() {
           </button></WriteAccess>
           {activeTab === 'inventory' && (
             <>
-              <WriteAccess><button onClick={() => setShowCount(true)} className="flex items-center gap-1.5 px-3 py-2 bg-orange-500 text-white rounded-lg hover:bg-orange-600 text-sm font-medium transition-colors shadow-sm whitespace-nowrap flex-shrink-0">
+              <WriteAccess><button disabled={!catalog.isSuccess} onClick={() => { setCountVoiceMode(false); setShowCount(true); }} className="flex items-center gap-1.5 px-3 py-2 bg-orange-500 text-white rounded-lg hover:bg-orange-600 text-sm font-medium transition-colors shadow-sm whitespace-nowrap flex-shrink-0">
                 <ClipboardList size={15} /> Conteo de stock
               </button></WriteAccess>
+              <WriteAccess><button disabled={!catalog.isSuccess} onClick={() => { setCountVoiceMode(true); setShowCount(true); }} className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-40"><Mic size={15} />Inventariar por voz</button></WriteAccess>
               <WriteAccess><button onClick={openTransfer} className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-medium transition-colors shadow-sm whitespace-nowrap flex-shrink-0">
                 <ArrowRightLeft size={15} /> Transferir entre empresas
               </button></WriteAccess>
@@ -361,6 +366,7 @@ export function StockPage() {
         </div>
       </div>
 
+      {catalog.isError && <p role="alert" className="mb-3 text-sm text-red-700">No se pudo cargar el catálogo completo para el conteo. <button type="button" onClick={() => catalog.refetch()} className="font-semibold underline">Volver a cargar</button></p>}
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
         <div className="bg-white rounded-xl border border-gray-100 shadow-card p-4">
@@ -961,6 +967,7 @@ export function StockPage() {
 
       {showCount && <StockCountModal
         key={`count-${selectedBranch?.id}`}
+        startWithVoice={countVoiceMode}
         companies={companyList}
         products={allProducts.length > 0 ? allProducts : products}
         categories={categories}

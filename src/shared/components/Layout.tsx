@@ -65,7 +65,7 @@ const navSections: NavSection[] = [
   {
     label: 'CONFIGURACIÓN',
     items: [
-      { path: '/settings/bank-accounts', label: 'Cuentas bancarias', icon: Landmark, roles: ['ADMIN'] },
+      { path: '/settings/bank-accounts', label: 'Cuentas y billeteras', icon: Landmark, roles: ['ADMIN'] },
       { path: '/admin', label: 'Panel Administrativo', icon: LayoutGrid, roles: ['ADMIN'] },
       { path: '/users', label: 'Usuarios', icon: Shield, roles: ['ADMIN'] },
     ],
