@@ -208,7 +208,7 @@ export function NewPurchasePage() {
       const p = products.find((pr: Product) => pr.id === value);
       item = { ...item, taxType: p?.taxType || 'GRAVADO' };
     }
-    const costoFields = ['unitPriceSinIgv', 'flete', 'otrosCostos', 'markupPercent', 'precioVenta', 'markupMinoristaPercent', 'precioMinorista', 'markupEspecialPercent', 'precioEspecial', 'productId'];
+    const costoFields = ['unitPriceSinIgv', 'flete', 'otrosCostos', 'markupPercent', 'precioVenta', 'markupMinoristaPercent', 'precioMinorista', 'markupEspecialPercent', 'precioEspecial', 'productId', 'taxType'];
     if (costoFields.includes(field)) item = recalcItem(item, exchangeRate ?? 1, currency === 'USD');
     items[idx] = item;
     return { ...prev, items };
@@ -864,6 +864,12 @@ export function NewPurchasePage() {
                               {currency === 'USD' ? <DollarSign size={13} /> : null}
                               {currency === 'USD' ? 'Precio en factura (USD)' : 'Precio en factura (S/)'}
                             </span>
+                            <select aria-label="IGV de este producto en la factura" value={isExempt ? item.taxType : 'GRAVADO'} onChange={(e) => updateItem(idx, 'taxType', e.target.value)}
+                              className={`ml-auto mr-2 rounded-lg border px-2 py-1 text-xs font-semibold ${isExempt ? 'border-amber-300 bg-amber-50 text-amber-800' : 'border-gray-200 bg-white text-gray-700'}`}>
+                              <option value="GRAVADO">Gravado (con IGV 18%)</option>
+                              <option value="EXONERADO">Exonerado (sin IGV)</option>
+                              <option value="INAFECTO">Inafecto (sin IGV)</option>
+                            </select>
                             {currency === 'USD' && (
                               <span className="text-xs font-medium text-blue-600 bg-white border border-blue-200 px-2.5 py-0.5 rounded-full">
                                 {exchangeRate ? `T.C. S/ ${exchangeRate.toFixed(4)}` : (tipoCambioMutation.isPending ? 'Cargando T.C...' : 'T.C. no disponible')}
