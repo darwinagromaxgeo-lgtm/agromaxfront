@@ -17,7 +17,9 @@ import { CashPageHeader } from '../components/CashPageHeader';
 import { useAuth } from '../../../app/providers/AuthProvider';
 
 const isLinkedEntry = (entry: CashRegisterEntry | null) => !!entry && (!!entry.referenceId || ['SALE', 'CREDIT_PAYMENT'].includes(entry.category));
-const canEditEntry = (entry: CashRegisterEntry) => !isLinkedEntry(entry) || !entryPaymentMethod(entry);
+/** Ventas y abonos: el administrador puede corregir solo el método de pago; se replica en la operación de origen. */
+const canCorrectMethod = (entry: CashRegisterEntry | null) => !!entry && ['SALE', 'CREDIT_PAYMENT'].includes(entry.category) && (!entry.referenceId || ['Sale', 'CreditAccount'].includes(entry.referenceType || ''));
+const canEditEntry = (entry: CashRegisterEntry) => !isLinkedEntry(entry) || !entryPaymentMethod(entry) || canCorrectMethod(entry);
 
 export function CashRegisterPage() {
   const readOnly = useAccountingReadOnly();
@@ -178,7 +180,7 @@ export function CashRegisterPage() {
         <td className="px-4 py-3">
           {!entry.isDeleted && !nested && (
             <div className="flex gap-1 justify-center">
-              {canEditEntry(entry) && <WriteAccess excludeRoles={['VENDEDOR']}><button onClick={() => openEdit(entry)} title="Editar"
+              {canEditEntry(entry) && <WriteAccess excludeRoles={['VENDEDOR']}><button onClick={() => openEdit(entry)} title="Editar" aria-label={isLinkedEntry(entry) ? 'Cambiar método de pago' : 'Editar movimiento'}
                 className="p-1.5 text-blue-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors">
                 <Edit2 size={13} />
               </button></WriteAccess>}
@@ -253,7 +255,7 @@ export function CashRegisterPage() {
         </div>
         {!isClosed && !entry.isDeleted && !nested && (
           <div className="flex gap-1 flex-shrink-0">
-            {canEditEntry(entry) && <WriteAccess excludeRoles={['VENDEDOR']}><button onClick={() => openEdit(entry)} title="Editar"
+            {canEditEntry(entry) && <WriteAccess excludeRoles={['VENDEDOR']}><button onClick={() => openEdit(entry)} title="Editar" aria-label={isLinkedEntry(entry) ? 'Cambiar método de pago' : 'Editar movimiento'}
               className="p-2 text-blue-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors">
               <Edit2 size={14} />
             </button></WriteAccess>}
@@ -592,7 +594,7 @@ export function CashRegisterPage() {
       </WriteAccess>
 
       <WriteAccess excludeRoles={['VENDEDOR']}>
-      <Modal isOpen={showEditModal} onClose={() => setShowEditModal(false)} title="Editar Movimiento">
+      <Modal isOpen={showEditModal} onClose={() => setShowEditModal(false)} title={selectedEntryIsLinked && canCorrectMethod(selectedEntry) ? 'Cambiar método de pago' : 'Editar Movimiento'}>
         <form onSubmit={handleEdit} className="space-y-4">
           <div className="bg-gray-50 border border-gray-200 rounded-lg px-4 py-3 text-sm text-gray-600">
             Monto actual: <span className="font-bold text-gray-800">S/ {selectedEntry?.amount.toFixed(2)}</span>
@@ -626,8 +628,8 @@ export function CashRegisterPage() {
           )}
           </>}
           <div><label className="mb-1 block text-sm font-medium text-gray-700">Método de pago</label>
-            {selectedEntryIsLinked && selectedEntry && entryPaymentMethod(selectedEntry) ? <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">{entryPaymentMethod(selectedEntry)} · Vinculado a la operación original</p> : <select aria-label="Método de pago del movimiento" value={editForm.paymentMethodId} onChange={e => setEditForm({ ...editForm, paymentMethodId: e.target.value })} className="w-full rounded-lg border border-gray-200 p-2 text-sm"><option value="">{selectedEntry ? entryPaymentMethod(selectedEntry) || 'Seleccionar método' : 'Seleccionar método'}</option>{paymentMethods.filter(pm => pm.isActive).map(pm => <option key={pm.id} value={pm.id}>{pm.name}</option>)}</select>}
-            {selectedEntryIsLinked && <p className="mt-1 text-xs text-gray-500">El importe se conserva porque pertenece a la operación original.</p>}
+            {selectedEntryIsLinked && selectedEntry && entryPaymentMethod(selectedEntry) && !canCorrectMethod(selectedEntry) ? <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">{entryPaymentMethod(selectedEntry)} · Vinculado a la operación original</p> : <select aria-label="Método de pago del movimiento" value={editForm.paymentMethodId} onChange={e => setEditForm({ ...editForm, paymentMethodId: e.target.value })} className="w-full rounded-lg border border-gray-200 p-2 text-sm"><option value="">{selectedEntry ? entryPaymentMethod(selectedEntry) || 'Seleccionar método' : 'Seleccionar método'}</option>{paymentMethods.filter(pm => pm.isActive).map(pm => <option key={pm.id} value={pm.id}>{pm.name}</option>)}</select>}
+            {selectedEntryIsLinked && <p className="mt-1 text-xs text-gray-500">{canCorrectMethod(selectedEntry) ? 'El cambio de método también se aplica a la venta o abono original. El importe y el comprobante ya emitido se conservan.' : 'El importe se conserva porque pertenece a la operación original.'}</p>}
           </div>
           <div><label className="block text-sm font-medium text-gray-700 mb-1">Razón del cambio <span className="text-red-500">*</span></label>
             <textarea minLength={5} value={editForm.reason} onChange={e => setEditForm({ ...editForm, reason: e.target.value })} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm" rows={2} required /></div>

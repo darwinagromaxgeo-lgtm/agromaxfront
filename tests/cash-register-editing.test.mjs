@@ -23,7 +23,7 @@ async function harness(t, overrides = {}, role = 'ADMIN') {
     get: async url => {
       reads.push(url);
       if (url === '/cash-registers/today') return wrap(register);
-      if (url === '/payment-methods') return wrap([{ id: 'cash', name: 'Efectivo', isActive: true }]);
+      if (url === '/payment-methods') return wrap([{ id: 'cash', name: 'Efectivo', isActive: true }, { id: 'yape', name: 'Yape', isActive: true }]);
       if (url === '/lookup/ruc/20600000001') return wrap({ razonSocial: 'EMPRESA DE PRUEBA', direccion: 'Dirección de prueba' });
       throw Error('Unexpected read: ' + url);
     },
@@ -61,11 +61,25 @@ async function harness(t, overrides = {}, role = 'ADMIN') {
   return { tree, writes, reads, settle, openEdit };
 }
 
-test('a linked sale with an identified payment has no edit action on either desktop or mobile', async t => {
+test('an administrator corrects the payment method of a linked sale without touching its amount or voucher', async t => {
   const h = await harness(t);
-  assert.equal(h.tree.root.findAllByProps({ title: 'Editar' }).length, 0);
   assert.ok(text(h.tree.root).includes('BAG3-00000001'));
-  assert.equal(h.writes.length, 0);
+  await h.openEdit();
+  assert.ok(text(h.tree.root.findByProps({ 'aria-label': 'Comprobante de origen' })).includes('Boleta · BAG3-00000001'));
+  assert.ok(h.tree.root.findAllByType('input').some(input => input.props.type === 'number' && input.props.disabled));
+  await act(async () => h.tree.root.findByProps({ 'aria-label': 'Método de pago del movimiento' }).props.onChange({ target: { value: 'yape' } }));
+  await act(async () => h.tree.root.findByType('textarea').props.onChange({ target: { value: 'El cliente pagó con Yape' } }));
+  await act(async () => h.tree.root.findByType('form').props.onSubmit({ preventDefault() {} }));
+  assert.equal(h.writes.length, 1);
+  assert.equal(h.writes[0].url, '/cash-registers/register/entries/entry');
+  assert.equal(h.writes[0].data.amount, 118);
+  assert.equal(h.writes[0].data.paymentMethodId, 'yape');
+  for (const field of ['voucherType', 'voucherSeries', 'voucherNumber']) assert.equal(Object.hasOwn(h.writes[0].data, field), false);
+});
+
+test('purchases and other linked operations keep their payment method locked', async t => {
+  const h = await harness(t, { type: 'EXPENSE', category: 'PURCHASE', referenceType: 'Purchase' });
+  assert.equal(h.tree.root.findAllByProps({ title: 'Editar' }).length, 0);
 });
 
 test('legacy linked payments can identify their method while the voucher is read-only and excluded from the request', async t => {
@@ -85,7 +99,9 @@ test('legacy linked payments can identify their method while the voucher is read
 
 test('legacy sales without a reference id still cannot edit their receipt', async t => {
   const h = await harness(t, { referenceId: undefined, referenceType: undefined });
-  assert.equal(h.tree.root.findAllByProps({ title: 'Editar' }).length, 0);
+  await h.openEdit();
+  assert.equal(h.tree.root.findAllByProps({ 'aria-label': 'Comprobante de origen' }).length, 1);
+  assert.equal(h.tree.root.findAllByType('button').filter(button => ['Ninguno', 'Boleta', 'Factura'].includes(text(button).trim())).length, 0);
 });
 
 test('manual expenses retain their supporting receipt editor', async t => {
