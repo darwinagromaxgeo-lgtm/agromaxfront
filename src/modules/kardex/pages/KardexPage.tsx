@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useKardex } from '../hooks/useKardex';
 import { useCompanies } from '../../companies/hooks/useCompanies';
-import { useProducts } from '../../products/hooks/useProducts';
+import { useInventoryCatalog } from '../../products/hooks/useProducts';
+import { normalizeProductText } from '../../../shared/utils/productPresentation';
 import { DataTable } from '../../../shared/components/DataTable';
 import { Pagination } from '../../../shared/components/Pagination';
 import { ClipboardList, Search, ArrowUpCircle, ArrowDownCircle } from 'lucide-react';
@@ -45,10 +46,10 @@ export function KardexPage() {
   const [endDate, setEndDate] = useState('');
 
   const { data: companies } = useCompanies();
-  const { data: productsData } = useProducts({ limit: 200 });
+  const catalog = useInventoryCatalog();
 
   const companyList = Array.isArray(companies) ? companies : [];
-  const products = productsData?.data || [];
+  const products = catalog.data?.data || [];
 
   const [selectedProductId, setSelectedProductId] = useState('');
 
@@ -66,9 +67,17 @@ export function KardexPage() {
   const getProductName = (id: string) => products.find((p: Product) => p.id === id)?.name || id;
   const getCompanyName = (id: string) => companyList.find((c: Company) => c.id === id)?.name || id;
 
-  const filteredProducts = productSearch
-    ? products.filter((p: Product) => p.name.toLowerCase().includes(productSearch.toLowerCase()))
-    : products;
+  const terms = normalizeProductText(productSearch).split(/[^a-z0-9]+/).filter(Boolean);
+  const filteredProducts = terms.length ? products.filter(product => {
+    const name = normalizeProductText(product.name).replace(/[^a-z0-9]+/g, '');
+    return terms.every(term => name.includes(term));
+  }) : [];
+
+  const selectProduct = (id: string) => {
+    setSelectedProductId(id);
+    setProductSearch('');
+    setPage(1);
+  };
 
   const resetFilters = () => {
     setCompanyId('');
@@ -147,21 +156,35 @@ export function KardexPage() {
             </select>
           </div>
           <div className="col-span-2 lg:col-span-1">
-            <label className="block text-xs font-medium text-gray-500 mb-1">Producto</label>
+            <label htmlFor="kardex-product" className="block text-xs font-medium text-gray-500 mb-1">Producto</label>
             <div className="relative">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
               <input
-                type="text"
+                id="kardex-product"
+                type="search"
+                autoComplete="off"
                 placeholder="Buscar producto..."
                 value={selectedProductId ? getProductName(selectedProductId) : productSearch}
-                onChange={(e) => { setProductSearch(e.target.value); setSelectedProductId(''); }}
-                onFocus={() => { if (selectedProductId) { setProductSearch(''); setSelectedProductId(''); } }}
+                onChange={(e) => { setProductSearch(e.target.value); setSelectedProductId(''); setPage(1); }}
+                onFocus={(e) => { if (selectedProductId) e.target.select(); }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && filteredProducts.length === 1) selectProduct(filteredProducts[0].id);
+                  if (e.key === 'Escape') selectProduct('');
+                }}
                 className="w-full pl-8 pr-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500"
               />
-              {productSearch && !selectedProductId && filteredProducts.length > 0 && (
+              {terms.length > 0 && !selectedProductId && (
                 <div className="absolute z-10 w-full mt-1 bg-white border rounded-lg shadow-lg max-h-48 overflow-y-auto">
-                  {filteredProducts.slice(0, 10).map((p: Product) => (
-                    <button key={p.id} onClick={() => { setSelectedProductId(p.id); setProductSearch(''); setPage(1); }}
+                  {catalog.isLoading ? (
+                    <p role="status" className="px-3 py-2 text-sm text-gray-500">Cargando productos…</p>
+                  ) : catalog.isError && !catalog.data ? (
+                    <button type="button" className="px-3 py-2 text-sm text-red-700" onClick={() => catalog.refetch()}>
+                      No se pudo cargar el catálogo. Reintentar
+                    </button>
+                  ) : filteredProducts.length === 0 ? (
+                    <p role="status" className="px-3 py-2 text-sm text-gray-500">Sin productos coincidentes</p>
+                  ) : filteredProducts.map(p => (
+                    <button type="button" key={p.id} onClick={() => selectProduct(p.id)}
                       className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50 border-b last:border-b-0">
                       {p.name}
                     </button>
@@ -225,7 +248,7 @@ export function KardexPage() {
                 onClick={() => navigate(`/kardex/product/${item.productId}`)}
                 className="text-sm font-medium text-primary-700 hover:text-primary-900 hover:underline text-left block mb-0.5 truncate w-full"
               >
-                {getProductName(item.productId)}
+                {item.productName || getProductName(item.productId)}
               </button>
               <div className="text-xs text-gray-400 mb-2">{getCompanyName(item.companyId)}</div>
 

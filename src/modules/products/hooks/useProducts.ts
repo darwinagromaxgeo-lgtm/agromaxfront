@@ -9,6 +9,9 @@ interface ProductsPage { data: Product[]; total: number; }
 export function useProducts(params?: any, options?: any) {
   return useQuery<ProductsPage>({ queryKey: ['products', params], queryFn: () => productService.getAll(params), ...options });
 }
+export function useInventoryCatalog() {
+  return useQuery({ queryKey: ['products', 'inventory-catalog'], queryFn: () => productService.getCatalogSnapshot() });
+}
 export function useCreateProduct() {
   const qc = useQueryClient();
   return useMutation({

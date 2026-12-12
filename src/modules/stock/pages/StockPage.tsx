@@ -1,13 +1,11 @@
 import { WriteAccess } from '../../../shared/components/WriteAccess';
 import React, { useState, useRef } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { productService } from '../../products/services/productService';
 import { Link } from 'react-router-dom';
 import { useStock, useStockAlerts, useTransferStock } from '../hooks/useStock';
 import { useStockAdjustments, useCreateStockAdjustment } from '../hooks/useStockAdjustments';
 import { useProductLots, useExpiringLots } from '../hooks/useProductLots';
 import { useCompanies } from '../../companies/hooks/useCompanies';
-import { useProducts } from '../../products/hooks/useProducts';
+import { useInventoryCatalog, useProducts } from '../../products/hooks/useProducts';
 import { Modal } from '../../../shared/components/Modal';
 import { Pagination } from '../../../shared/components/Pagination';
 import { SearchableSelect } from '../../../shared/components/SearchableSelect';
@@ -54,7 +52,7 @@ export function StockPage() {
   const { data: categoriesData } = useCategories();
   const categories = Array.isArray(categoriesData) ? categoriesData : [];
   const { data: productsData } = useProducts({ limit: 200, sort: 'asc' });
-  const catalog = useQuery({ queryKey: ['products', 'inventory-catalog'], queryFn: () => productService.getCatalogSnapshot() });
+  const catalog = useInventoryCatalog();
   const allProductsData = catalog.data;
   const { data, isLoading } = useStock(companyId, { page: 1, limit: 1000 });
   const { data: alerts } = useStockAlerts(companyId, 10);
