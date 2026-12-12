@@ -9,6 +9,10 @@ import { useAuth } from '../../../app/providers/AuthProvider';
 import { ArrowLeft, ShoppingCart, Building2, CreditCard, Package, PackageCheck, Clock, CheckCircle2, AlertCircle, X, FileText, Calendar, Camera, ImageIcon, FolderOpen, Pencil, Trash2 } from 'lucide-react';
 import type { Purchase, PurchaseItem, PurchaseReception, PurchaseReceptionItem, PurchaseReceptionStatus, AccountPayable } from '../../../shared/types';
 
+function pendingBonifications(purchase: Purchase) {
+  return (purchase.bonificationItems ?? []).filter(item => item.quantity > (item.receivedQty ?? 0));
+}
+
 function InfoCell({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="bg-gray-50 rounded-lg p-3">
@@ -106,7 +110,7 @@ export function PurchaseDetailPage() {
     const items = Object.entries(quantities)
       .filter(([, qty]) => qty > 0)
       .map(([productId, quantity]) => ({ productId, quantity }));
-    if (items.length === 0) return;
+    if (items.length === 0 && (p.items.length > 0 || pendingBonifications(p).length === 0)) return;
     await registerReception.mutateAsync({ id: p.id, data: { items, notes: notes.trim() || undefined } });
     setShowModal(false);
   };
@@ -138,10 +142,17 @@ export function PurchaseDetailPage() {
   const status = (purchase.receptionStatus ?? (purchase.isHistorical ? 'RECEIVED' : 'PENDING')) as PurchaseReceptionStatus;
   const statusCfg = STATUS_CONFIG[status];
   const StatusIcon = statusCfg.icon;
-  const sym = purchase.totalCostUsd ? '$' : 'S/';
+  const sym = purchase.totalCostUsd != null ? '$' : 'S/';
+  const bonuses = pendingBonifications(purchase);
+  const receivesOnlyBonuses = purchase.items.length === 0 && bonuses.length > 0;
+  const displayedItems = [
+    ...purchase.items.map((item: PurchaseItem) => ({ ...item, isBonus: false })),
+    ...(purchase.bonificationItems ?? []).map((item: PurchaseItem) => ({ ...item, isBonus: true })),
+  ];
   const canReceive = status !== 'RECEIVED';
   const isCredit = purchase.paymentType === 'CREDITO';
   const ap: AccountPayable | undefined = accountPayable || undefined;
+  const hasNoPayment = (purchase.totalCostUsd ?? purchase.totalCost) === 0 && !ap;
   const installments = ap?.installments || [];
   const dueDate: string | undefined = ap?.dueDate || (purchase as any).dueDate;
   const paymentScheduleType: string | undefined = ap?.paymentScheduleType || (purchase as any).paymentScheduleType;
@@ -191,7 +202,7 @@ export function PurchaseDetailPage() {
             <InfoCell label="Proveedor">{purchase.supplier}{purchase.supplierRuc ? ` (${purchase.supplierRuc})` : ''}</InfoCell>
             <InfoCell label="Tipo de Pago">
               <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${isCredit ? 'bg-orange-100 text-orange-700' : 'bg-primary-100 text-primary-700'}`}>
-                {isCredit ? 'Crédito' : 'Contado'}
+                {hasNoPayment ? 'Sin pago' : isCredit ? 'Crédito' : 'Contado'}
               </span>
             </InfoCell>
             {purchase.documentType && (
@@ -388,7 +399,7 @@ export function PurchaseDetailPage() {
 
         {/* Productos */}
         <SectionCard
-          title={`Productos (${purchase.items.length})`}
+          title={`Productos (${displayedItems.length})`}
           icon={Package}
           extra={canReceive && (
             <WriteAccess><button onClick={() => openModal(purchase)} className="flex items-center gap-1.5 px-3 py-1.5 bg-primary-600 text-white rounded-lg text-xs font-semibold hover:bg-primary-700">
@@ -398,13 +409,16 @@ export function PurchaseDetailPage() {
         >
           {/* Mobile cards */}
           <div className="lg:hidden space-y-3">
-            {purchase.items.map((item: PurchaseItem, idx: number) => {
+            {displayedItems.map((item, idx) => {
               const received = purchase.isHistorical ? item.quantity : (item.receivedQty || 0);
               const pending = item.quantity - received;
               return (
                 <div key={idx} className={`rounded-lg border p-3 ${pending > 0 ? 'bg-yellow-50/60 border-yellow-200' : 'bg-gray-50 border-gray-200'}`}>
                   <div className="flex items-start justify-between gap-2 mb-2">
-                    <span className="font-medium text-gray-800 text-sm leading-snug">{item.productName || item.productId}</span>
+                    <span className="font-medium text-gray-800 text-sm leading-snug">
+                      {item.productName || item.productId}
+                      {item.isBonus && <span className="ml-2 text-xs text-purple-700">Bonificación</span>}
+                    </span>
                     <span className="font-bold text-sm text-gray-800 flex-shrink-0">{sym} {(item.quantity * (item.unitCost || 0)).toFixed(2)}</span>
                   </div>
                   {/* Reception status */}
@@ -451,12 +465,15 @@ export function PurchaseDetailPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {purchase.items.map((item: PurchaseItem, idx: number) => {
+                {displayedItems.map((item, idx) => {
                   const received = purchase.isHistorical ? item.quantity : (item.receivedQty || 0);
                   const pending = item.quantity - received;
                   return (
                     <tr key={idx} className={pending > 0 ? 'bg-yellow-50/40' : ''}>
-                      <td className="px-3 py-2 font-medium">{item.productName || item.productId}</td>
+                      <td className="px-3 py-2 font-medium">
+                        {item.productName || item.productId}
+                        {item.isBonus && <span className="ml-2 text-xs text-purple-700">Bonificación</span>}
+                      </td>
                       <td className="px-3 py-2 text-right">{item.quantity}</td>
                       <td className="px-3 py-2 text-right"><span className={received > 0 ? 'text-green-700 font-semibold' : 'text-gray-400'}>{received}</span></td>
                       <td className="px-3 py-2 text-right">{pending > 0 ? <span className="inline-flex items-center gap-1 text-orange-600 font-semibold"><Clock size={11} />{pending}</span> : <span className="text-green-600 font-semibold">✓</span>}</td>
@@ -505,16 +522,16 @@ export function PurchaseDetailPage() {
         {/* Totales */}
         <SectionCard title="Totales" icon={CreditCard}>
           <div className="space-y-2">
-            {purchase.totalCostUsd && purchase.exchangeRate && (
+            {purchase.totalCostUsd != null && (
               <div className="bg-primary-50 p-3 rounded-lg space-y-1 border border-primary-200">
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-primary-700">Monto USD</span>
                   <span className="text-lg font-bold text-primary-800">$ {purchase.totalCostUsd.toFixed(2)}</span>
                 </div>
-                <div className="flex items-center justify-between text-xs text-primary-600">
+                {purchase.exchangeRate != null && <div className="flex items-center justify-between text-xs text-primary-600">
                   <span>Tipo de cambio (venta)</span>
                   <span>S/ {purchase.exchangeRate.toFixed(4)}</span>
-                </div>
+                </div>}
               </div>
             )}
             <div className="bg-blue-50 p-3 rounded-lg flex items-center justify-between">
@@ -535,7 +552,17 @@ export function PurchaseDetailPage() {
               <button onClick={() => setShowModal(false)} className="text-gray-400 hover:text-gray-600 p-1.5 rounded-lg hover:bg-gray-100"><X size={18} /></button>
             </div>
             <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
-              <p className="text-sm text-gray-500">Indica cuántas unidades llegaron de cada producto. Puedes dejar en 0 los que aún no llegaron.</p>
+              <p className="text-sm text-gray-500">
+                {receivesOnlyBonuses ? 'Confirma la recepción de todas las bonificaciones de esta compra.' : 'Indica cuántas unidades llegaron de cada producto. Puedes dejar en 0 los que aún no llegaron.'}
+              </p>
+              {receivesOnlyBonuses && <ul className="space-y-2">
+                {bonuses.map((item, index) => (
+                  <li key={index} className="flex justify-between gap-3 rounded-xl bg-gray-50 p-3 text-sm">
+                    <span>{item.productName || item.productId}</span>
+                    <span className="shrink-0 font-medium">{item.quantity - (item.receivedQty ?? 0)} unidades</span>
+                  </li>
+                ))}
+              </ul>}
               <div className="space-y-3">
                 {purchase.items.filter((item: PurchaseItem) => (item.quantity - (item.receivedQty || 0)) > 0).map((item: PurchaseItem) => {
                   const pending = item.quantity - (item.receivedQty || 0);
@@ -566,7 +593,7 @@ export function PurchaseDetailPage() {
             <div className="px-6 py-4 border-t border-gray-100">
               <button
                 onClick={() => handleReceive(purchase)}
-                disabled={registerReception.isPending || Object.values(quantities).every(q => q <= 0)}
+                disabled={registerReception.isPending || (!receivesOnlyBonuses && Object.values(quantities).every(q => q <= 0))}
                 className="w-full py-3 bg-primary-600 text-white rounded-xl hover:bg-primary-700 disabled:opacity-50 font-semibold transition-colors"
               >
                 {registerReception.isPending ? 'Registrando...' : 'Confirmar Recepción'}
@@ -591,7 +618,7 @@ export function PurchaseDetailPage() {
           </div>
           <div className="text-sm bg-white border border-gray-200 rounded-xl p-3">
             <div>Proveedor: <span className="font-medium">{purchase.supplier}</span></div>
-            <div>Total: <span className="font-medium">{sym} {(purchase.totalCostUsd || purchase.totalCost).toFixed(2)}</span></div>
+            <div>Total: <span className="font-medium">{sym} {(purchase.totalCostUsd ?? purchase.totalCost).toFixed(2)}</span></div>
           </div>
           <div className="flex gap-3">
             <button

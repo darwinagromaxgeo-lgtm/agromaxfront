@@ -28,7 +28,14 @@ const paymentStatusCfg: Record<string, { label: string; cls: string }> = {
   CONTADO:      { label: 'Contado',     cls: 'bg-green-100 text-green-700' },
 };
 
+function hasNoPayment(purchase: Purchase, ap?: AccountPayable) {
+  return (purchase.totalCostUsd ?? purchase.totalCost) === 0 && !ap;
+}
+
 function getPaymentStatus(purchase: Purchase, ap?: AccountPayable) {
+  if (hasNoPayment(purchase, ap)) {
+    return { label: 'Sin pago', cls: 'bg-gray-100 text-gray-700' };
+  }
   if (purchase.paymentType === 'CONTADO') return paymentStatusCfg.CONTADO;
   if (!ap) return { label: 'Sin C.P.', cls: 'bg-gray-100 text-gray-500' };
   return paymentStatusCfg[ap.status] || { label: ap.status, cls: 'bg-gray-100 text-gray-500' };
@@ -376,13 +383,13 @@ export function PurchasesPage() {
                             {new Date((purchase as any).issueDate || purchase.date).toLocaleDateString('es-PE', { timeZone: 'UTC' })}
                             {' · '}
                             <span className="text-gray-600 font-medium">{getCompanyName(purchase.companyId)}</span>
-                            {!purchase.isHistorical && ` · ${purchase.items.length} prod.`}
+                            {!purchase.isHistorical && ` · ${purchase.items.length + (purchase.bonificationItems?.length ?? 0)} prod.`}
                           </div>
                           {/* Total + pending */}
                           <div className="flex items-center gap-3 mb-2.5 flex-wrap text-xs">
                             <span className="font-semibold text-gray-800">
                               S/ {purchase.totalCost.toFixed(2)}
-                              {purchase.totalCostUsd && <span className="text-primary-600 ml-1">($ {purchase.totalCostUsd.toFixed(2)})</span>}
+                              {purchase.totalCostUsd != null && <span className="text-primary-600 ml-1">($ {purchase.totalCostUsd.toFixed(2)})</span>}
                             </span>
                             {purchase.paymentType === 'CREDITO' && ap && ap.status !== 'PAID' && ap.status !== 'CONSOLIDATED' && (
                               <span className={`font-medium ${overdue ? 'text-red-600' : 'text-orange-600'}`}>
@@ -448,12 +455,12 @@ export function PurchasesPage() {
                             <td className="px-4 py-3 text-gray-500 text-xs">
                               {purchase.isHistorical
                                 ? <span className="px-1.5 py-0.5 bg-indigo-100 text-indigo-700 rounded text-[10px] font-semibold">Histórica</span>
-                                : `${purchase.items.length} prod.`}
+                                : `${purchase.items.length + (purchase.bonificationItems?.length ?? 0)} prod.`}
                             </td>
                             <td className="px-4 py-3">
                               <div className="font-medium text-gray-800 text-xs">S/ {purchase.totalCost.toFixed(2)}</div>
-                              {purchase.totalCostUsd && <div className="text-xs font-semibold text-primary-600 flex items-center gap-0.5"><DollarSign size={10} /> {purchase.totalCostUsd.toFixed(2)} USD</div>}
-                              {purchase.exchangeRate && purchase.totalCostUsd && <div className="text-[10px] text-gray-400">TC: {purchase.exchangeRate.toFixed(3)}</div>}
+                              {purchase.totalCostUsd != null && <div className="text-xs font-semibold text-primary-600 flex items-center gap-0.5"><DollarSign size={10} /> {purchase.totalCostUsd.toFixed(2)} USD</div>}
+                              {purchase.exchangeRate != null && purchase.totalCostUsd != null && <div className="text-[10px] text-gray-400">TC: {purchase.exchangeRate.toFixed(3)}</div>}
                             </td>
                             <td className="px-4 py-3">
                               {purchase.paymentType === 'CONTADO' ? (
@@ -509,7 +516,7 @@ export function PurchasesPage() {
                   {/* Footer */}
                   <div className="px-5 py-2.5 bg-gray-50 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500 flex-wrap gap-2">
                     <div className="flex items-center gap-4 flex-wrap">
-                      <span>{group.purchases.filter(p => p.paymentType === 'CONTADO').length} contado</span>
+                      <span>{group.purchases.filter(p => p.paymentType === 'CONTADO' && !hasNoPayment(p, apByPurchaseId[p.id])).length} contado</span>
                       <span>{group.purchases.filter(p => p.paymentType === 'CREDITO').length} crédito</span>
                       {(() => { const n = group.purchases.filter(p => apByPurchaseId[p.id]?.status === 'CONSOLIDATED').length; return n > 0 ? <span className="text-purple-600">{n} consolidada{n !== 1 ? 's' : ''}</span> : null; })()}
                     </div>

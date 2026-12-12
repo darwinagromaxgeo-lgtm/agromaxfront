@@ -315,6 +315,8 @@ export function PurchaseEditPage() {
   const apHasPayments = (ap?.paidAmount ?? 0) > 0;
   const apConsolidated = ap?.status === 'CONSOLIDATED';
   const paymentLocked = apHasPayments || apConsolidated;
+  const isZeroTotal = (isUsdPurchase ? parseFloat(form.totalCostUsd) : purchase.totalCost) === 0;
+  const paymentType = isZeroTotal ? 'CONTADO' : form.paymentType;
 
   const setF = (patch: Partial<FormState>) =>
     setForm(prev => (prev ? { ...prev, ...patch } : prev));
@@ -340,8 +342,8 @@ export function PurchaseEditPage() {
     };
 
     if (!paymentLocked) {
-      payload.paymentType = form.paymentType;
-      if (form.paymentType === 'CREDITO') {
+      payload.paymentType = paymentType;
+      if (paymentType === 'CREDITO') {
         payload.paymentScheduleType = form.paymentScheduleType;
         if (form.paymentScheduleType === 'SINGLE_DATE') {
           if (!form.dueDate) { toast.error('Ingresa la fecha de vencimiento'); return; }
@@ -554,7 +556,7 @@ export function PurchaseEditPage() {
   const instDiff = form.installments.length > 0 && Math.abs(instTotal - purchaseTotal) > 0.01;
   const submitDisabled =
     updatePurchase.isPending ||
-    (form.paymentType === 'CREDITO' && form.paymentScheduleType === 'INSTALLMENTS' && instDiff);
+    (paymentType === 'CREDITO' && form.paymentScheduleType === 'INSTALLMENTS' && instDiff);
 
   const selectedNewProduct = productResults.find((p: any) => p.id === newItem.productId)
     ?? products.find((p) => p.id === newItem.productId);
@@ -717,7 +719,9 @@ export function PurchaseEditPage() {
                   </div>
                 )}
 
-                {paymentLocked ? (
+                {isZeroTotal && !paymentLocked ? (
+                  <p className="text-sm text-gray-600">Sin pago · Total cero</p>
+                ) : paymentLocked ? (
                   <div className="bg-gray-50 border border-gray-200 rounded-lg px-4 py-3 text-sm text-gray-600">
                     <span className="font-medium text-gray-800">
                       {form.paymentType === 'PENDIENTE_ACUERDO'

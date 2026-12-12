@@ -137,8 +137,8 @@ export function NewPurchasePage() {
     installments: [] as { amount: number; dueDate: string }[],
     items: [emptyItem()] as PurchaseFormItem[],
     purchaseDate: today,
-    totalCostUsd: 0,
-    totalCostPen: 0,
+    totalCostUsd: null as number | null,
+    totalCostPen: null as number | null,
     documentType: 'FACTURA' as 'FACTURA' | 'BOLETA' | 'GUIA' | 'NOTA_CREDITO' | 'OTRO',
     documentSeries: '',
     documentNumber: '',
@@ -245,8 +245,13 @@ export function NewPurchasePage() {
     if (form.purchaseDate && !exchangeRate) fetchTC(form.purchaseDate);
   };
 
-  const totalSoles = currency === 'USD' && exchangeRate && form.totalCostUsd ? Math.round(form.totalCostUsd * exchangeRate * 100) / 100 : 0;
-  const creditTotal = currency === 'USD' ? totalSoles : form.totalCostPen;
+  const invoiceTotal = currency === 'USD' ? form.totalCostUsd : form.totalCostPen;
+  const isZeroTotal = invoiceTotal === 0;
+  const hasValidTotal = invoiceTotal !== null && Number.isFinite(invoiceTotal) && invoiceTotal >= 0
+    && (currency === 'PEN' || isZeroTotal || (exchangeRate !== null && exchangeRate > 0));
+  const paymentType = isZeroTotal ? 'CONTADO' : form.paymentType;
+  const totalSoles = Math.round((form.totalCostUsd ?? 0) * (exchangeRate ?? 0) * 100) / 100;
+  const creditTotal = currency === 'USD' ? totalSoles : (form.totalCostPen ?? 0);
 
   const itemsSubtotal = form.items.reduce((s, i) => s + (i.quantity * i.costoAdquisicion || 0), 0);
 
@@ -356,12 +361,19 @@ export function NewPurchasePage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (form.paymentType === 'CONTADO' && (cashRegisterToday as any)?.status === 'CLOSED') {
+    if (!hasValidTotal) {
+      toast.error(currency === 'USD' ? 'Ingrese el monto en USD y verifique el tipo de cambio' : 'Ingrese el monto en soles');
+      return;
+    }
+    if (!isZeroTotal && paymentType === 'CONTADO' && (cashRegisterToday as any)?.status === 'CLOSED') {
       toast.error('La caja del día está cerrada. No se pueden registrar compras al contado.');
       return;
     }
-    if (currency === 'USD' && (!exchangeRate || !form.totalCostUsd)) { toast.error('Ingrese el monto en USD y verifique el tipo de cambio'); return; }
-    if (currency === 'PEN' && !form.totalCostPen) { toast.error('Ingrese el monto en soles'); return; }
+    const validBonifItems = bonificationItems.filter(i => i.productId && i.quantity > 0);
+    if (!isHistorical && !form.items.some(i => i.productId && i.quantity > 0) && (!isZeroTotal || !validBonifItems.length)) {
+      toast.error(isZeroTotal ? 'Agrega al menos un producto o una bonificación' : 'Agrega al menos un producto');
+      return;
+    }
     const missingLot = form.items.find(i => {
       const p = products.find((pr: Product) => pr.id === i.productId);
       return p?.tracksLot && !i.lotNumber;
@@ -407,7 +419,7 @@ export function NewPurchasePage() {
         ...(i.expirationDate ? { expirationDate: i.expirationDate } : {}),
         ...(i.taxType ? { taxType: i.taxType } : {}),
       })),
-      paymentType: form.paymentType,
+      paymentType,
       date: form.purchaseDate,
       ...(isHistorical ? { isHistorical: true } : {}),
     };
@@ -417,14 +429,15 @@ export function NewPurchasePage() {
     if (form.issueDate) payload.issueDate = form.issueDate;
     if (currency === 'USD') {
       payload.totalCostUsd = form.totalCostUsd;
-      payload.exchangeRate = exchangeRate;
-      payload.exchangeRateDate = exchangeRateDate;
+      if (exchangeRate != null && exchangeRate > 0) {
+        payload.exchangeRate = exchangeRate;
+        payload.exchangeRateDate = exchangeRateDate;
+      }
     } else {
       payload.totalCost = form.totalCostPen;
     }
     if (form.supplierId) payload.supplierId = form.supplierId;
     if (form.supplierRuc) payload.supplierRuc = form.supplierRuc;
-    const validBonifItems = bonificationItems.filter(i => i.productId && i.quantity > 0);
     if (validBonifItems.length > 0) {
       payload.bonificationItems = validBonifItems.map(i => ({
         productId: i.productId,
@@ -433,7 +446,7 @@ export function NewPurchasePage() {
         ...(i.expirationDate ? { expirationDate: i.expirationDate } : {}),
       }));
     }
-    if (form.paymentType === 'CREDITO') {
+    if (paymentType === 'CREDITO') {
       payload.paymentScheduleType = form.paymentScheduleType;
       if (form.paymentScheduleType === 'SINGLE_DATE') payload.dueDate = form.dueDate;
       if (form.paymentScheduleType === 'INSTALLMENTS') payload.installments = form.installments;
@@ -614,15 +627,15 @@ export function NewPurchasePage() {
 
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">Tipo de Pago</label>
-              <div className="flex gap-2">
+              {isZeroTotal ? <p className="text-sm text-gray-700">Sin pago · Total cero</p> : <div className="flex gap-2">
                 <button type="button" onClick={() => setForm({ ...form, paymentType: 'CONTADO', paymentScheduleType: 'SINGLE_DATE', dueDate: '', installments: [] })} className={`flex-1 py-2 rounded-lg text-sm font-medium border-2 transition ${form.paymentType === 'CONTADO' ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 text-gray-500 hover:border-gray-300'}`}>Contado</button>
                 <button type="button" onClick={() => setForm({ ...form, paymentType: 'CREDITO' })} className={`flex-1 py-2 rounded-lg text-sm font-medium border-2 transition ${form.paymentType === 'CREDITO' ? 'border-orange-500 bg-orange-50 text-orange-700' : 'border-gray-200 text-gray-500 hover:border-gray-300'}`}>Crédito</button>
                 <button type="button" onClick={() => setForm({ ...form, paymentType: 'PENDIENTE_ACUERDO', paymentScheduleType: 'SINGLE_DATE', dueDate: '', installments: [] })} className={`flex-1 py-2 rounded-lg text-sm font-medium border-2 transition ${form.paymentType === 'PENDIENTE_ACUERDO' ? 'border-purple-500 bg-purple-50 text-purple-700' : 'border-gray-200 text-gray-500 hover:border-gray-300'}`}>Acuerdo</button>
-              </div>
+              </div>}
             </div>
           </div>
 
-          {form.paymentType === 'PENDIENTE_ACUERDO' && (
+          {paymentType === 'PENDIENTE_ACUERDO' && (
             <div className="mt-4 bg-purple-50 border border-purple-200 rounded-lg p-3 flex items-start gap-2">
               <span className="text-purple-500 mt-0.5 text-base leading-none">⚡</span>
               <div>
@@ -632,7 +645,7 @@ export function NewPurchasePage() {
             </div>
           )}
 
-          {form.paymentType === 'CREDITO' && (
+          {paymentType === 'CREDITO' && (
             <div className="mt-4 space-y-3 bg-orange-50 p-3 rounded-lg border border-orange-200">
               <div>
                 <label className="block text-xs font-medium text-gray-700 mb-1">Modalidad</label>
@@ -662,7 +675,7 @@ export function NewPurchasePage() {
                 <label className="block text-xs font-medium text-gray-600 mb-1">Monto Total (Soles)</label>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm font-medium">S/</span>
-                  <input type="number" min="0.01" step="0.01" value={form.totalCostPen || ''} onChange={(e) => setForm({ ...form, totalCostPen: parseFloat(e.target.value) || 0 })} className="w-full pl-9 pr-3 py-2 border rounded-lg text-sm" placeholder="0.00" required />
+                  <input aria-label="Monto total en soles" type="number" min="0" step="0.01" value={form.totalCostPen ?? ''} onChange={(e) => setForm({ ...form, totalCostPen: e.target.value === '' ? null : e.target.valueAsNumber })} className="w-full pl-9 pr-3 py-2 border rounded-lg text-sm" placeholder="0.00" required />
                 </div>
               </div>
             )}
@@ -671,7 +684,7 @@ export function NewPurchasePage() {
                 <label className="block text-xs font-medium text-gray-600 mb-1">Monto Total (USD)</label>
                 <div className="relative">
                   <DollarSign size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                  <input type="number" min="0.01" step="0.01" value={form.totalCostUsd || ''} onChange={(e) => setForm({ ...form, totalCostUsd: parseFloat(e.target.value) || 0 })} className="w-full pl-9 pr-3 py-2 border rounded-lg text-sm" placeholder="0.00" required />
+                  <input aria-label="Monto total en dólares" type="number" min="0" step="0.01" value={form.totalCostUsd ?? ''} onChange={(e) => setForm({ ...form, totalCostUsd: e.target.value === '' ? null : e.target.valueAsNumber })} className="w-full pl-9 pr-3 py-2 border rounded-lg text-sm" placeholder="0.00" required />
                 </div>
               </div>
             )}
@@ -681,7 +694,7 @@ export function NewPurchasePage() {
                 <span>Subtotal por items (en S/)</span>
                 <span>S/ {itemsSubtotal.toFixed(2)}</span>
               </div>
-              {currency === 'USD' && exchangeRate != null && form.totalCostUsd > 0 && (
+              {currency === 'USD' && exchangeRate != null && invoiceTotal !== null && (
                 <div className="flex items-center justify-between text-xs text-blue-600">
                   <span>Total en Soles (×{exchangeRate.toFixed(4)})</span>
                   <span className="font-semibold">S/ {totalSoles.toFixed(2)}</span>
@@ -698,7 +711,7 @@ export function NewPurchasePage() {
         </SectionCard>
 
         {/* Cuotas — solo si crédito + cuotas, después del total */}
-        {form.paymentType === 'CREDITO' && form.paymentScheduleType === 'INSTALLMENTS' && (
+        {paymentType === 'CREDITO' && form.paymentScheduleType === 'INSTALLMENTS' && (
           <SectionCard title="Cuotas" icon={CreditCard}>
             <div className="bg-orange-50 border border-orange-200 rounded-lg p-3 mb-3">
               <div className="flex items-center gap-1 text-xs font-semibold text-orange-700 mb-2">
@@ -751,7 +764,7 @@ export function NewPurchasePage() {
                   <span className="text-xs text-gray-500">
                     {(() => {
                       const instSym = currency === 'USD' ? '$' : 'S/';
-                      const instBase = currency === 'USD' ? form.totalCostUsd : creditTotal;
+                      const instBase = currency === 'USD' ? (form.totalCostUsd ?? 0) : creditTotal;
                       const instTotal = form.installments.reduce((s, i) => s + (i.amount || 0), 0);
                       return (
                         <>
@@ -794,8 +807,8 @@ export function NewPurchasePage() {
                         {product ? product.name : <span className="text-gray-400 font-normal">Producto sin seleccionar</span>}
                       </span>
                     </div>
-                    {form.items.length > 1 && (
-                      <button type="button" onClick={() => removeItem(idx)} className="text-red-400 hover:text-red-600 p-1 rounded hover:bg-red-50 transition-colors">
+                    {(form.items.length > 1 || isZeroTotal) && (
+                      <button type="button" aria-label="Quitar producto" onClick={() => removeItem(idx)} className="text-red-400 hover:text-red-600 p-1 rounded hover:bg-red-50 transition-colors">
                         <Trash2 size={14} />
                       </button>
                     )}
@@ -1134,7 +1147,7 @@ export function NewPurchasePage() {
             </div>
             <div className="flex gap-2 ml-auto">
               <Link to="/purchases" className="px-4 py-2 text-sm text-gray-600 hover:text-gray-800 font-medium">Cancelar</Link>
-              <button type="submit" disabled={(currency === 'USD' ? (!exchangeRate || !form.totalCostUsd) : !form.totalCostPen) || createPurchase.isPending} className="px-6 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium disabled:opacity-50 disabled:cursor-not-allowed text-sm">
+              <button type="submit" disabled={!hasValidTotal || createPurchase.isPending} className="px-6 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium disabled:opacity-50 disabled:cursor-not-allowed text-sm">
                 {createPurchase.isPending ? 'Registrando...' : isHistorical ? 'Registrar Factura Histórica' : 'Registrar Compra'}
               </button>
             </div>
@@ -1185,7 +1198,9 @@ export function NewPurchasePage() {
             <p>
               Tipo de pago:{' '}
               <span className="font-semibold text-gray-900">
-                {pendingPayload?.paymentType === 'CREDITO' ? 'Crédito' : pendingPayload?.paymentType === 'PENDIENTE_ACUERDO' ? 'Pendiente de acuerdo' : 'Contado'}
+                {pendingPayload && (pendingPayload.totalCostUsd ?? pendingPayload.totalCost) === 0
+                  ? 'Sin pago · Total cero'
+                  : pendingPayload?.paymentType === 'CREDITO' ? 'Crédito' : pendingPayload?.paymentType === 'PENDIENTE_ACUERDO' ? 'Pendiente de acuerdo' : 'Contado'}
               </span>
             </p>
             {pendingPayload?.paymentType === 'CREDITO' && (
