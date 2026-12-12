@@ -1,11 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
 import { useKardex } from '../hooks/useKardex';
 import { useSales } from '../../sales/hooks/useSales';
 import { useCompanies } from '../../companies/hooks/useCompanies';
 import { useClients } from '../../clients/hooks/useClients';
-import { productService } from '../../products/services/productService';
+import { useInventoryCatalog } from '../../products/hooks/useProducts';
 import { DataTable } from '../../../shared/components/DataTable';
 import { Pagination } from '../../../shared/components/Pagination';
 import { SearchableSelect } from '../../../shared/components/SearchableSelect';
@@ -56,12 +55,8 @@ export function KardexProductDetailPage() {
 
   const [tab, setTab] = useState<Tab>('movements');
 
-  const { data: product, isLoading: productLoading } = useQuery({
-    queryKey: ['product', productId],
-    queryFn: () => productService.getById(productId),
-    enabled: !!productId,
-    staleTime: 60_000,
-  });
+  const { data: catalog, isLoading: productLoading } = useInventoryCatalog();
+  const product = catalog?.data.find(item => item.id === productId);
 
   const { data: companies } = useCompanies();
   const companyList: Company[] = Array.isArray(companies) ? companies : [];
