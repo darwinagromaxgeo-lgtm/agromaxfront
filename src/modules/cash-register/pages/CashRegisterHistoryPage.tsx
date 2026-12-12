@@ -12,8 +12,10 @@ import type { CashRegister, CashRegisterEntry } from '../../../shared/types';
 import { getTodayDateString, getMonthRange } from '../../../shared/utils/date.util';
 import { groupEntries } from '../utils/groupEntries';
 import { CashCloseForm } from '../components/CashCloseForm';
-import { CashMethodBreakdown, CashCountResult, CashMetric, cashCategoryLabels } from '../components/CashOverview';
+import { CashHistoryBreakdown, CashCountResult, CashMetric, cashCategoryLabels, money } from '../components/CashOverview';
+import { ExpenseFundingDetail } from '../components/ExpenseFundingFields';
 import { entryPaymentMethod, summarizeCash } from '../utils/cashSummary';
+import { cashBalancesForExpenses } from '../utils/expenseFunding';
 import { CashPageHeader } from '../components/CashPageHeader';
 import { useAuth } from '../../../app/providers/AuthProvider';
 
@@ -21,13 +23,6 @@ const categoryLabels = cashCategoryLabels;
 
 function formatDate(dateStr: string) {
   return new Date(dateStr + 'T12:00:00').toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-}
-
-function calcTotals(entries: CashRegisterEntry[]) {
-  const active = entries.filter(e => !e.isDeleted);
-  const income = active.filter(e => e.type === 'INCOME').reduce((s, e) => s + e.amount, 0);
-  const expense = active.filter(e => e.type === 'EXPENSE').reduce((s, e) => s + e.amount, 0);
-  return { income, expense };
 }
 
 export function CashRegisterHistoryPage() {
@@ -43,12 +38,14 @@ export function CashRegisterHistoryPage() {
   const [expandedDetailGroups, setExpandedDetailGroups] = useState<Set<string>>(new Set());
 
   const { data, isLoading, isError, refetch } = useCashRegisters({ page, limit: 20, startDate: startDate || undefined, endDate: endDate || undefined });
-  const { data: detail } = useCashRegisterById(selectedId);
+  const { data: loadedDetail } = useCashRegisterById(selectedId);
   const closeRegister = useCloseCashRegister();
 
   const registers: CashRegister[] = data?.data || [];
+  const detail: CashRegister | undefined = loadedDetail ?? registers.find(register => register.id === selectedId);
   const total = data?.total || 0;
   const today = getTodayDateString();
+  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
   const lastWeekStart = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
   const setRange = (start: string, end: string) => { setStartDate(start); setEndDate(end); setPage(1); };
 
@@ -60,23 +57,24 @@ export function CashRegisterHistoryPage() {
     const next = new Set(prev); next.has(id) ? next.delete(id) : next.add(id); return next;
   });
 
-  // Period summary
-  const periodSummary = useMemo(() => {
-    const totalIncome = registers.reduce((s, r) => s + calcTotals(r.entries).income, 0);
-    const totalExpense = registers.reduce((s, r) => s + calcTotals(r.entries).expense, 0);
-    const open = registers.filter(r => r.status === 'OPEN').length;
-    return { totalIncome, totalExpense, open };
-  }, [registers]);
+  const rows = registers.map(register => ({ register, summary: summarizeCash(register.openingBalance, register.entries) }));
+  const periodSummary = rows.reduce((totals, { register, summary }) => ({
+    income: totals.income + summary.income,
+    expense: totals.expense + summary.expense,
+    externalExpense: totals.externalExpense + summary.externalExpense,
+    open: totals.open + Number(register.status === 'OPEN'),
+  }), { income: 0, expense: 0, externalExpense: 0, open: 0 });
 
   // Detail data
   const detailEntries: CashRegisterEntry[] = detail?.entries || [];
   const detailGroups = useMemo(() => groupEntries(detailEntries), [detailEntries]);
   const detailActive = detailEntries.filter(e => !e.isDeleted);
-  const detailIncome = detailActive.filter(e => e.type === 'INCOME').reduce((s, e) => s + e.amount, 0);
-  const detailExpense = detailActive.filter(e => e.type === 'EXPENSE').reduce((s, e) => s + e.amount, 0);
-  const detailNet = (detail?.openingBalance || 0) + detailIncome - detailExpense;
+  const detailSummary = summarizeCash(detail?.openingBalance ?? 0, detailEntries);
+  const cashBalances = cashBalancesForExpenses(detail?.openingBalance ?? 0, detailEntries);
 
-  const renderDetailEntry = (e: CashRegisterEntry, nested: boolean, key: React.Key) => (
+  const renderDetailEntry = (e: CashRegisterEntry, nested: boolean, key: React.Key) => {
+    const cash = cashBalances.get(e.id);
+    return (
     <tr key={key} className={`border-b border-gray-50 transition-colors
       ${e.isDeleted ? 'opacity-40 bg-red-50/20' : e.type === 'INCOME' ? 'hover:bg-primary-50/40' : 'hover:bg-red-50/40'}
       ${nested ? 'bg-gray-50/40' : ''}`}>
@@ -101,6 +99,11 @@ export function CashRegisterHistoryPage() {
         <div className="text-xs text-gray-700 leading-snug">
           {e.description.replace(/\s*\[.*?\]\s*$/, '')}
           <div className="mt-1 font-semibold text-gray-500">{entryPaymentMethod(e) || 'Método sin identificar'}</div>
+          <ExpenseFundingDetail entry={e} />
+          {cash && <div className="mt-1 text-xs text-gray-600">
+            Efectivo registrado antes {money(cash.before)} · Después {money(cash.after)}
+            {cash.after < 0 && <p className="mt-0.5 font-semibold text-red-700">El egreso supera el efectivo registrado. Revisa el origen del dinero.</p>}
+          </div>}
         </div>
         {e.isDeleted && <div className="text-[10px] text-red-500 mt-0.5 font-medium">✕ Anulado</div>}
       </td>
@@ -116,7 +119,8 @@ export function CashRegisterHistoryPage() {
         S/ {e.amount.toFixed(2)}
       </td>
     </tr>
-  );
+    );
+  };
 
   return (
     <div>
@@ -126,17 +130,18 @@ export function CashRegisterHistoryPage() {
         <span aria-current="page" className="flex items-center gap-2 rounded-xl bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm"><History size={15} />Historial de Cajas</span>
       </nav>
       <section aria-label="Filtrar cajas por fecha" className="mb-5 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-base font-bold text-gray-900">Elige un período</h2><p className="mt-1 text-xs text-gray-500">Revisa cada cierre y su arqueo de efectivo.</p></div><div className="flex flex-wrap gap-2">{[['Hoy', today, today], ['Últimos 7 días', lastWeekStart, today], ['Mes actual', monthRange.start, monthRange.end]].map(([label, start, end]) => <button key={label} onClick={() => setRange(start, end)} className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${startDate === start && endDate === end ? 'border-primary-200 bg-primary-50 text-primary-800' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}>{label}</button>)}</div></div>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-base font-bold text-gray-900">Elige un período</h2><p className="mt-1 text-xs text-gray-500">Revisa cada cierre y su arqueo de efectivo.</p></div><div className="flex flex-wrap gap-2">{[['Hoy', today, today], ['Ayer', yesterday, yesterday], ['Últimos 7 días', lastWeekStart, today], ['Mes actual', monthRange.start, monthRange.end]].map(([label, start, end]) => <button key={label} onClick={() => setRange(start, end)} className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${startDate === start && endDate === end ? 'border-primary-200 bg-primary-50 text-primary-800' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}>{label}</button>)}</div></div>
         <div className="flex flex-wrap items-end gap-4">
           <div className="min-w-0 flex-1 sm:max-w-xs"><label htmlFor="cash-history-from" className="mb-1.5 block text-xs font-semibold text-gray-600">Desde</label><input id="cash-history-from" type="date" value={startDate} onChange={e => { setStartDate(e.target.value); setPage(1); }} className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100" /></div>
           <div className="min-w-0 flex-1 sm:max-w-xs"><label htmlFor="cash-history-to" className="mb-1.5 block text-xs font-semibold text-gray-600">Hasta</label><input id="cash-history-to" type="date" value={endDate} onChange={e => { setEndDate(e.target.value); setPage(1); }} className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100" /></div>
           {!isError && <p className="pb-2 text-sm text-gray-600"><strong className="text-gray-900">{total}</strong> caja{total === 1 ? '' : 's'} encontrada{total === 1 ? '' : 's'}</p>}
         </div>
       </section>
-      {!isLoading && !isError && registers.length > 0 && <div className="mb-2 grid grid-cols-2 gap-3 xl:grid-cols-3">
-        <CashMetric label="Ingresos de esta página" value={periodSummary.totalIncome} help="Cobros de todos los métodos" tone="income" icon="income" />
-        <CashMetric label="Egresos de esta página" value={periodSummary.totalExpense} help="Pagos y retiros registrados" tone="expense" icon="expense" />
-        <CashMetric label="Movimiento neto de esta página" value={periodSummary.totalIncome - periodSummary.totalExpense} help="Ingresos menos egresos, sin aperturas" tone="balance" />
+      {!isLoading && !isError && registers.length > 0 && <div className="mb-2 grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <CashMetric label="Ingresos de caja" value={periodSummary.income} help="Cobros de todos los métodos" tone="income" icon="income" />
+        <CashMetric label="Egresos de caja" value={periodSummary.expense} help="Pagos y retiros que afectan el saldo" tone="expense" icon="expense" />
+        <CashMetric label="Pagado con otra caja o fondo" value={periodSummary.externalExpense} help="Egresos cubiertos con fondos externos" icon="expense" />
+        <CashMetric label="Movimiento neto" value={periodSummary.income - periodSummary.expense} help="Ingresos menos egresos de caja, sin aperturas" tone="balance" />
       </div>}
       {!isLoading && !isError && registers.length > 0 && <p className="mb-5 text-xs leading-5 text-gray-500">Resumen de las {registers.length} cajas visibles de {total}. {periodSummary.open} abierta{periodSummary.open === 1 ? '' : 's'} en esta página.</p>}
 
@@ -164,16 +169,14 @@ export function CashRegisterHistoryPage() {
                 <th className="px-5 py-3 text-left text-[11px] font-semibold text-gray-400 uppercase tracking-wide">Fecha</th>
                 <th className="px-5 py-3 text-right text-[11px] font-semibold text-gray-400 uppercase tracking-wide">Apertura</th>
                 <th className="px-5 py-3 text-right text-[11px] font-semibold text-primary-500 uppercase tracking-wide">Ingresos</th>
-                <th className="px-5 py-3 text-right text-[11px] font-semibold text-red-400 uppercase tracking-wide">Egresos</th>
-                <th className="px-5 py-3 text-right text-[11px] font-semibold text-gray-400 uppercase tracking-wide">Saldo general al cerrar</th>
+                <th className="px-5 py-3 text-right text-[11px] font-semibold text-red-400 uppercase tracking-wide">Egresos de caja</th>
+                <th className="px-5 py-3 text-right text-[11px] font-semibold text-gray-500 uppercase tracking-wide">Efectivo esperado</th>
                 <th className="px-5 py-3 text-center text-[11px] font-semibold text-gray-400 uppercase tracking-wide">Estado</th>
                 <th className="px-5 py-3" />
               </tr>
             </thead>
             <tbody>
-              {registers.map(reg => {
-                const { income, expense } = calcTotals(reg.entries);
-                const net = reg.closingBalance ?? ((reg.openingBalance || 0) + income - expense);
+              {rows.map(({ register: reg, summary }) => {
                 const isOpen = reg.status === 'OPEN';
                 const isToday = reg.date === today;
 
@@ -199,19 +202,15 @@ export function CashRegisterHistoryPage() {
                       S/ {reg.openingBalance.toFixed(2)}
                     </td>
                     <td className="px-5 py-3.5 text-right">
-                      <span className="text-sm font-semibold text-primary-700">+ S/ {income.toFixed(2)}</span>
+                      <span className="text-sm font-semibold text-primary-700">+ {money(summary.income)}</span>
                     </td>
                     <td className="px-5 py-3.5 text-right">
-                      <span className="text-sm font-semibold text-red-600">− S/ {expense.toFixed(2)}</span>
+                      <span className="text-sm font-semibold text-red-600">− {money(summary.expense)}</span>
+                      {summary.externalExpense > 0 && <div className="text-xs text-indigo-700">De otra caja {money(summary.externalExpense)}</div>}
                     </td>
                     <td className="px-5 py-3.5 text-right">
-                      {reg.closingBalance != null ? (
-                        <span className={`text-sm font-bold ${net >= reg.openingBalance ? 'text-gray-800' : 'text-red-700'}`}>
-                          S/ {reg.closingBalance.toFixed(2)}
-                        </span>
-                      ) : (
-                        <span className="text-gray-300 text-xs">—</span>
-                      )}
+                      <span className="text-sm font-bold text-gray-800">{money(reg.cashCount?.expectedAmount ?? summary.expectedCash)}</span>
+                      {reg.cashCount && <div className="text-xs text-gray-500">Contado {money(reg.cashCount.countedAmount)}</div>}
                     </td>
                     <td className="px-5 py-3.5 text-center">
                       <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold
@@ -256,36 +255,12 @@ export function CashRegisterHistoryPage() {
               ${detail?.status === 'CLOSED' ? 'bg-gray-100 text-gray-500' : 'bg-primary-100 text-primary-700'}`}>
               {detail?.status === 'CLOSED' ? '● Cerrada' : '● Abierta'}
             </span>
-            {detail?.notes && (
+            {detail?.notes && !detail.cashCount && (
               <span className="text-xs text-gray-500 italic">"{detail.notes}"</span>
             )}
           </div>
 
-          {/* Summary cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-gray-50 border border-gray-100 rounded-xl px-3 py-2.5 text-center">
-              <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold mb-1">Apertura</p>
-              <p className="text-sm font-bold text-gray-700">S/ {(detail?.openingBalance || 0).toFixed(2)}</p>
-            </div>
-            <div className="bg-primary-50 border border-primary-100 rounded-xl px-3 py-2.5 text-center">
-              <p className="text-[10px] text-primary-500 uppercase tracking-wide font-semibold mb-1">Ingresos</p>
-              <p className="text-sm font-bold text-primary-700">+ S/ {detailIncome.toFixed(2)}</p>
-            </div>
-            <div className="bg-red-50 border border-red-100 rounded-xl px-3 py-2.5 text-center">
-              <p className="text-[10px] text-red-400 uppercase tracking-wide font-semibold mb-1">Egresos</p>
-              <p className="text-sm font-bold text-red-600">− S/ {detailExpense.toFixed(2)}</p>
-            </div>
-            <div className={`border rounded-xl px-3 py-2.5 text-center ${detail?.closingBalance != null ? 'bg-blue-50 border-blue-100' : 'bg-gray-50 border-gray-100'}`}>
-              <p className={`text-[10px] uppercase tracking-wide font-semibold mb-1 ${detail?.closingBalance != null ? 'text-blue-400' : 'text-gray-400'}`}>
-                {detail?.closingBalance != null ? 'Cierre' : 'Balance'}
-              </p>
-              <p className={`text-sm font-bold ${detail?.closingBalance != null ? 'text-blue-700' : 'text-gray-600'}`}>
-                S/ {(detail?.closingBalance ?? detailNet).toFixed(2)}
-              </p>
-            </div>
-          </div>
-
-          {detail && <><CashCountResult register={detail} /><CashMethodBreakdown methods={detail.cashCount?.methods || summarizeCash(detail.openingBalance, detail.entries).methods} /></>}
+          {detail && <><CashHistoryBreakdown register={detail} summary={detailSummary} /><CashCountResult register={detail} /></>}
           {/* Entries */}
           <div className="border border-gray-100 rounded-xl overflow-hidden">
             <div className="flex items-center gap-2 px-4 py-2.5 bg-gray-50/60 border-b border-gray-100">

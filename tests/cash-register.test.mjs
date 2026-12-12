@@ -11,6 +11,7 @@ import { loadTs } from './helpers/loadTs.mjs';
 
 const summary = loadTs(fileURLToPath(new URL('../src/modules/cash-register/utils/cashSummary.ts', import.meta.url)));
 const movements = loadTs(fileURLToPath(new URL('../src/modules/cash-register/utils/cashMovements.ts', import.meta.url)));
+const expenseFunding = loadTs(fileURLToPath(new URL('../src/modules/cash-register/utils/expenseFunding.ts', import.meta.url)));
 const { groupEntries } = loadTs(fileURLToPath(new URL('../src/modules/cash-register/utils/groupEntries.ts', import.meta.url)));
 const entry = (id, amount, method, overrides = {}) => ({ id, amount, paymentMethodName: method, type: 'INCOME', description: 'Movimiento', category: 'SALE', voucherType: 'NONE', isDeleted: false, editHistory: [], ...overrides });
 
@@ -67,7 +68,30 @@ test('Excel exports only selected movements with numeric amounts and literal tex
   assert.equal(rows[1]['Descripción'], 'Maíz orgánico');
   assert.equal(rows[0].Comprobante, 'BAG3-00000032');
   assert.equal(rows[0]['Fecha y hora (Lima)'], new Date(entries[0].createdAt).toLocaleString('es-PE', { timeZone: 'America/Lima' }));
-  assert.deepEqual(sheet['!autofilter'], { ref: 'A1:I3' });
+  assert.deepEqual(sheet['!autofilter'], { ref: 'A1:L3' });
+});
+
+test('mixed and external expenses preserve the local cash calculation and export each amount', () => {
+  const entries = [
+    entry('digital', 200, 'Yape'),
+    entry('mixed', 150, 'Efectivo', { type: 'EXPENSE', amountFromRegister: 80, fundingNote: 'Caja anterior' }),
+    entry('external', 50, 'Efectivo', { type: 'EXPENSE', amountFromRegister: 0, fundingNote: 'Aporte externo' }),
+    entry('legacy', 30, 'Efectivo', { type: 'EXPENSE' }),
+  ];
+  const result = summary.summarizeCash(100, entries);
+  assert.deepEqual([result.expense, result.externalExpense, result.expectedCash, result.balance], [110, 120, -10, 190]);
+  assert.deepEqual([...expenseFunding.cashBalancesForExpenses(100, entries)], [
+    ['mixed', { before: 100, after: 20 }],
+    ['legacy', { before: 20, after: -10 }],
+  ]);
+  assert.deepEqual(expenseFunding.expenseFundingPayload(expenseFunding.expenseFundingDraft(entries[1]), 150), { amountFromRegister: 80, fundingNote: 'Caja anterior' });
+  assert.equal(expenseFunding.expenseFundingPayload({ source: 'EXTERNAL', registerAmount: '', note: '  ' }, 50), undefined);
+  assert.equal(expenseFunding.expenseFundingPayload({ source: 'MIXED', registerAmount: '150', note: 'Caja anterior' }, 150), undefined);
+
+  const sheet = movements.movementsWorkbook(entries).Sheets.Movimientos;
+  assert.deepEqual([sheet.J3.v, sheet.K3.v, sheet.L3.v], ['Caja anterior', 80, 70]);
+  assert.deepEqual([sheet.K4.v, sheet.L4.v, sheet.J5.v], [0, 50, 'Sin registrar']);
+  assert.equal(sheet.K5, undefined);
 });
 
 const componentCache = new Map();

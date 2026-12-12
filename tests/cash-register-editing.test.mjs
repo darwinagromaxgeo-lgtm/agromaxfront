@@ -13,6 +13,10 @@ const { QueryClient, QueryClientProvider } = require('@tanstack/react-query');
 const { MemoryRouter } = require('react-router-dom');
 const base = fileURLToPath(new URL('../', import.meta.url));
 const text = node => typeof node === 'string' || typeof node === 'number' ? String(node) : (node?.children || []).map(text).join('');
+const byLabel = (root, label) => {
+  const field = root.findAllByType('label').find(node => text(node).trim() === label);
+  return field.props.htmlFor ? root.findByProps({ id: field.props.htmlFor }) : field.findByType('input');
+};
 
 async function harness(t, overrides = {}, role = 'ADMIN') {
   const entry = { id: 'entry', type: 'INCOME', category: 'SALE', amount: 118, description: 'Venta de prueba', referenceId: 'sale', referenceType: 'Sale', voucherType: 'BOLETA', voucherSeries: 'BAG3', voucherNumber: '00000001', paymentMethodId: 'cash', paymentMethodName: 'Efectivo', isDeleted: false, editHistory: [], ...overrides };
@@ -136,14 +140,42 @@ test('sellers register income, operating expenses and withdrawals without gainin
     const form = h.tree.root.findByType('form');
     const cash = form.findAllByType('button').find(button => text(button).trim() === 'Efectivo');
     if (cash) await act(async () => cash.props.onClick());
+    if (action.type === 'EXPENSE') await act(async () => byLabel(form, 'Origen del dinero').props.onChange({ target: { value: 'REGISTER' } }));
     await act(async () => form.props.onSubmit({ preventDefault() {} }));
     await h.settle();
     const saved = h.writes.at(-1).data;
     assert.equal(saved.type, action.type); assert.equal(saved.category, action.category); assert.equal(saved.amount, action.amount); assert.equal(saved.paymentMethodId, 'cash');
+    assert.equal(saved.amountFromRegister, action.type === 'EXPENSE' ? action.amount : undefined);
   }
   assert.equal(h.writes.length, 3);
   assert.equal(h.tree.root.findAllByProps({ title: 'Editar' }).length, 0);
   assert.ok(!h.tree.root.findAllByType('button').some(button => text(button).trim() === 'Ajuste'));
+});
+
+test('the expense form blocks an overdraft and accepts only the local part of a mixed deposit', async t => {
+  const h = await harness(t, {}, 'VENDEDOR');
+  await act(async () => h.tree.root.findAllByType('button').find(button => text(button).trim() === 'Egreso').props.onClick());
+  const form = h.tree.root.findByType('form');
+  const change = async (field, value) => act(async () => field.props.onChange({ target: { value } }));
+  await change(form.findByProps({ id: 'cash-entry-description' }), 'Depósito bancario');
+  await change(form.findByProps({ id: 'cash-entry-amount' }), '150');
+  const origin = byLabel(form, 'Origen del dinero');
+  const submitButton = () => form.findAllByType('button').find(button => button.props.type === 'submit');
+  assert.equal(submitButton().props.disabled, true);
+  await change(origin, 'REGISTER');
+  assert.match(text(form.findByProps({ role: 'alert' })), /supera el efectivo disponible/);
+  assert.equal(submitButton().props.disabled, true);
+  await act(async () => form.props.onSubmit({ preventDefault() {} }));
+  assert.equal(h.writes.length, 0);
+
+  await change(origin, 'MIXED');
+  await change(byLabel(form, 'Monto que sale de esta caja'), '100');
+  assert.equal(submitButton().props.disabled, true);
+  await change(byLabel(form, '¿De qué caja o fondo viene?'), 'Caja anterior');
+  assert.equal(submitButton().props.disabled, false);
+  await act(async () => form.props.onSubmit({ preventDefault() {} }));
+  const { amount, amountFromRegister, fundingNote } = h.writes[0].data;
+  assert.deepEqual([amount, amountFromRegister, fundingNote], [150, 100, 'Caja anterior']);
 });
 
 test('a seller can look up an expense RUC without accessing or creating suppliers', async t => {

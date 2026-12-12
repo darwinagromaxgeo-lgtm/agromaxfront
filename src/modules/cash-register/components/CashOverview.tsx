@@ -16,7 +16,7 @@ export function CashMethodBreakdown({ methods }: { methods: CashSummary['methods
       <caption className="sr-only">Movimientos por método de pago, sin incluir el saldo de apertura</caption>
       <thead className="bg-gray-50 text-gray-600"><tr>
         <th className="px-4 py-3 text-left">Método</th><th className="px-4 py-3 text-right">Ingresos</th>
-        <th className="px-4 py-3 text-right">Egresos</th><th className="px-4 py-3 text-right">Movimiento neto</th>
+        <th className="px-4 py-3 text-right">Egresos de caja</th><th className="px-4 py-3 text-right">Movimiento neto</th>
       </tr></thead>
       <tbody className="divide-y divide-gray-100">{methods.map(method => <tr key={method.key}>
         <td className="px-4 py-3 font-semibold text-gray-800">{method.name}</td>
@@ -27,6 +27,33 @@ export function CashMethodBreakdown({ methods }: { methods: CashSummary['methods
     </table>
     {methods.length === 0 && <p className="p-4 text-sm text-gray-500">Todavía no hay movimientos.</p>}
   </div>;
+}
+
+export function CashHistoryBreakdown({ register, summary }: { register: CashRegister; summary: CashSummary }) {
+  const cash = summary.methods.find(method => method.isCash);
+  const amounts = [
+    { label: 'Efectivo de apertura', value: money(register.openingBalance) },
+    { label: 'Ingresos en efectivo', value: `+ ${money(cash?.income ?? 0)}` },
+    { label: 'Egresos en efectivo de esta caja', value: `− ${money(cash?.expense ?? 0)}` },
+    { label: 'Efectivo esperado', value: money(summary.expectedCash) },
+  ];
+  return <section className="space-y-3" aria-label="Desglose de caja">
+    <div className="rounded-xl border border-primary-200 bg-primary-50/50 p-4">
+      <h3 className="font-bold text-gray-900">Cómo se calculó el efectivo</h3>
+      <dl className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {amounts.map(({ label, value }) => <div key={label}>
+          <dt className="text-xs text-gray-600">{label}</dt>
+          <dd className="mt-1 text-sm font-bold tabular-nums text-gray-900">{value}</dd>
+        </div>)}
+      </dl>
+    </div>
+    <dl className="grid gap-3 rounded-xl border border-gray-200 p-4 text-sm sm:grid-cols-2">
+      <div><dt className="font-semibold text-gray-800">Pagado con otra caja o fondo</dt><dd className="mt-1 font-bold text-indigo-700">{money(summary.externalExpense)}</dd></div>
+      <div><dt className="font-semibold text-gray-800">Saldo general de esta caja</dt><dd className="mt-1 font-bold">{money(register.closingBalance ?? summary.balance)}</dd><p className="mt-1 text-xs text-gray-500">Apertura + ingresos − egresos de caja, incluidos los métodos digitales.</p></div>
+    </dl>
+    {summary.unclassifiedCount > 0 && <p className="text-xs text-amber-800">Hay {summary.unclassifiedCount} movimiento(s) con método sin identificar. Pueden afectar el cálculo de efectivo.</p>}
+    <CashMethodBreakdown methods={register.cashCount?.methods ?? summary.methods} />
+  </section>;
 }
 
 export function CashCountResult({ register }: { register: CashRegister }) {
@@ -69,7 +96,7 @@ export function CashOverview({ register, actions }: { register: CashRegister; ac
           <div className="mb-3 flex flex-wrap items-center gap-2"><span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-1 text-xs font-bold"><span className={`h-1.5 w-1.5 rounded-full ${closed ? 'bg-gray-200' : 'bg-lime-300'}`} />{closed ? 'Cerrada' : 'Abierta'}</span><span className="text-xs font-medium capitalize text-white/90">{date}</span></div>
           <p className="flex items-center gap-2 text-sm font-semibold text-white/90"><Banknote size={17} />Efectivo esperado</p>
           <p className="my-2 break-words text-3xl font-bold tracking-tight tabular-nums sm:text-4xl">{money(summary.expectedCash)}</p>
-          <p className="text-xs leading-5 text-white/90">Apertura {money(register.openingBalance)} + cobros en efectivo − pagos en efectivo.</p>
+          <p className="text-xs leading-5 text-white/90">Apertura {money(register.openingBalance)} + cobros en efectivo − egresos en efectivo de esta caja.</p>
           <p className="mt-2 text-xs text-white/80">{activeCount} movimiento{activeCount === 1 ? '' : 's'} activo{activeCount === 1 ? '' : 's'} · Yape, tarjetas y transferencias se detallan por separado.</p>
         </div>
         {actions && <div className="shrink-0 xl:max-w-sm">{actions}</div>}
@@ -78,8 +105,8 @@ export function CashOverview({ register, actions }: { register: CashRegister; ac
     <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
       <CashMetric label="Apertura" value={register.openingBalance} help="Efectivo inicial de la caja" icon="opening" />
       <CashMetric label="Ingresos cobrados" value={summary.income} help="Todos los métodos de pago" tone="income" icon="income" />
-      <CashMetric label="Egresos registrados" value={summary.expense} help="Gastos, compras, retiros y otros" tone="expense" icon="expense" />
-      <CashMetric label="Saldo general" value={summary.balance} help="Apertura + ingresos − egresos de todos los métodos" tone="balance" />
+      <CashMetric label="Egresos de caja" value={summary.expense} help={summary.externalExpense > 0 ? `Pagado con otra caja o fondo ${money(summary.externalExpense)}` : 'Pagos y retiros que afectan esta caja'} tone="expense" icon="expense" />
+      <CashMetric label="Saldo general" value={summary.balance} help="Apertura + ingresos − egresos de caja, incluidos métodos digitales" tone="balance" />
     </div>
     {summary.unclassifiedCount > 0 && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Hay {summary.unclassifiedCount} movimiento(s) sin método identificado. Revisa su método antes de usar el efectivo esperado para cerrar.</p>}
     <div className="grid gap-3 rounded-2xl border border-gray-200 bg-white p-4 text-sm sm:grid-cols-3 sm:divide-x sm:divide-gray-100">

@@ -11,8 +11,10 @@ import type { CashRegister, CashRegisterEntry, PaymentMethod } from '../../../sh
 import { groupEntries } from '../utils/groupEntries';
 import { CashOverview, cashCategoryLabels, money } from '../components/CashOverview';
 import { CashCloseForm } from '../components/CashCloseForm';
-import { entryPaymentMethod, cashMethodKey, summarizeCash } from '../utils/cashSummary';
+import { entryPaymentMethod, cashMethodKey, registerExpense, summarizeCash } from '../utils/cashSummary';
 import { filterCashEntries, downloadMovements } from '../utils/cashMovements';
+import { ExpenseFundingDetail, ExpenseFundingFields } from '../components/ExpenseFundingFields';
+import { emptyExpenseFunding, expenseFundingDraft, expenseFundingPayload } from '../utils/expenseFunding';
 import { CashPageHeader } from '../components/CashPageHeader';
 import { useAuth } from '../../../app/providers/AuthProvider';
 
@@ -50,8 +52,8 @@ export function CashRegisterPage() {
   const supplierByRuc = useSupplierByRuc();
   const createSupplier = useCreateSupplier();
 
-  const [addForm, setAddForm] = useState({ type: 'INCOME' as string, category: 'OTHER' as string, description: '', amount: 0, voucherType: 'NONE' as string, voucherSeries: '', voucherNumber: '', paymentMethodId: '', remisionSerie: '', remisionCorrelativo: '', remisionFecha: '' });
-  const [editForm, setEditForm] = useState({ amount: 0, reason: '', paymentMethodId: '', voucherType: 'NONE' as string, voucherSeries: '', voucherNumber: '' });
+  const [addForm, setAddForm] = useState({ type: 'INCOME', category: 'OTHER', description: '', amount: 0, voucherType: 'NONE', voucherSeries: '', voucherNumber: '', paymentMethodId: '', remisionSerie: '', remisionCorrelativo: '', remisionFecha: '', funding: emptyExpenseFunding });
+  const [editForm, setEditForm] = useState({ amount: 0, reason: '', paymentMethodId: '', voucherType: 'NONE', voucherSeries: '', voucherNumber: '', funding: emptyExpenseFunding });
   const [deleteReason, setDeleteReason] = useState('');
   const [filters, setFilters] = useState({ search: '', type: '', category: '', method: '', showDeleted: false });
   const [rucInput, setRucInput] = useState('');
@@ -63,14 +65,29 @@ export function CashRegisterPage() {
   const entries: CashRegisterEntry[] = register?.entries || [];
   const activeEntries = entries.filter(e => !e.isDeleted);
   const summary = summarizeCash(register?.openingBalance || 0, entries);
+  const availableCash = Math.max(0, summary.expectedCash);
+  const addIsExpense = addForm.type === 'EXPENSE';
+  const addIsCash = cashMethodKey(paymentMethods.find(method => method.id === addForm.paymentMethodId)?.name ?? '') === 'efectivo';
+  const addFunding = addIsExpense ? expenseFundingPayload(addForm.funding, addForm.amount) : undefined;
+  const invalidAddExpense = addIsExpense && (!addFunding || (addIsCash && addFunding.amountFromRegister > availableCash));
+  const isManualExpenseEdit = selectedEntry?.type === 'EXPENSE' && !selectedEntryIsLinked;
+  const editFunding = isManualExpenseEdit ? expenseFundingPayload(editForm.funding, editForm.amount) : undefined;
+  const selectedMethod = selectedEntry ? entryPaymentMethod(selectedEntry) : '';
+  const editMethod = paymentMethods.find(method => method.id === editForm.paymentMethodId)?.name ?? selectedMethod;
+  const availableEditCash = availableCash + (selectedEntry?.type === 'EXPENSE' && cashMethodKey(selectedMethod) === 'efectivo' ? registerExpense(selectedEntry) : 0);
+  const editedCashExpense = editFunding?.amountFromRegister ?? editForm.amount;
+  const invalidEditExpense = isManualExpenseEdit && (
+    ((!!editForm.funding.source || selectedEntry?.amountFromRegister != null) && !editFunding)
+    || (cashMethodKey(editMethod) === 'efectivo' && Math.round(editedCashExpense * 100) > Math.round(availableEditCash * 100))
+  );
   const netBalance = summary.balance;
   const filteredEntries = filterCashEntries(entries, filters);
   const filteredSummary = summarizeCash(0, filteredEntries);
   const hasFilters = !!(filters.search.trim() || filters.type || filters.category || filters.method || filters.showDeleted);
 
-  const openAddIncome = () => { setAddForm({ type: 'INCOME', category: 'OTHER', description: '', amount: 0, voucherType: 'NONE', voucherSeries: '', voucherNumber: '', paymentMethodId: '', remisionSerie: '', remisionCorrelativo: '', remisionFecha: '' }); setShowAddModal(true); };
-  const openAddExpense = () => { setAddForm({ type: 'EXPENSE', category: 'OPERATING_EXPENSE', description: '', amount: 0, voucherType: 'NONE', voucherSeries: '', voucherNumber: '', paymentMethodId: paymentMethods.find(pm => cashMethodKey(pm.name) === 'efectivo' && pm.isActive)?.id || '', remisionSerie: '', remisionCorrelativo: '', remisionFecha: '' }); setRucInput(''); setRucFound(''); setShowAddModal(true); };
-  const openEdit = (entry: CashRegisterEntry) => { setSelectedEntry(entry); setEditForm({ amount: entry.amount, reason: '', paymentMethodId: entry.paymentMethodId || '', voucherType: entry.voucherType || 'NONE', voucherSeries: entry.voucherSeries || '', voucherNumber: entry.voucherNumber || '' }); setShowEditModal(true); };
+  const openAddIncome = () => { setAddForm({ type: 'INCOME', category: 'OTHER', description: '', amount: 0, voucherType: 'NONE', voucherSeries: '', voucherNumber: '', paymentMethodId: '', remisionSerie: '', remisionCorrelativo: '', remisionFecha: '', funding: emptyExpenseFunding }); setShowAddModal(true); };
+  const openAddExpense = () => { setAddForm({ type: 'EXPENSE', category: 'OPERATING_EXPENSE', description: '', amount: 0, voucherType: 'NONE', voucherSeries: '', voucherNumber: '', paymentMethodId: paymentMethods.find(pm => cashMethodKey(pm.name) === 'efectivo' && pm.isActive)?.id || '', remisionSerie: '', remisionCorrelativo: '', remisionFecha: '', funding: emptyExpenseFunding }); setRucInput(''); setRucFound(''); setShowAddModal(true); };
+  const openEdit = (entry: CashRegisterEntry) => { setSelectedEntry(entry); setEditForm({ amount: entry.amount, reason: '', paymentMethodId: entry.paymentMethodId || '', voucherType: entry.voucherType || 'NONE', voucherSeries: entry.voucherSeries || '', voucherNumber: entry.voucherNumber || '', funding: expenseFundingDraft(entry) }); setShowEditModal(true); };
   const openDelete = (entry: CashRegisterEntry) => { setSelectedEntry(entry); setDeleteReason(''); setShowDeleteModal(true); };
 
   const handleRucLookup = async () => {
@@ -94,19 +111,22 @@ export function CashRegisterPage() {
   const handleOpen = async (e: React.FormEvent) => { e.preventDefault(); await openCashRegister.mutateAsync({ openingBalance: openingAmount }); };
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { remisionSerie, remisionCorrelativo, remisionFecha, ...rest } = addForm;
+    if (invalidAddExpense) return;
+    const { remisionSerie, remisionCorrelativo, remisionFecha, funding: _funding, ...rest } = addForm;
     const hasRemision = addForm.type === 'EXPENSE' && addForm.voucherType === 'FACTURA' && remisionSerie && remisionCorrelativo && remisionFecha;
-    await addEntry.mutateAsync({ registerId: register.id, data: { ...rest, description: rest.description.trim(), ...(hasRemision ? { remisionGuia: { serie: remisionSerie, correlativo: remisionCorrelativo, fecha: remisionFecha } } : {}) } });
+    await addEntry.mutateAsync({ registerId: register.id, data: { ...rest, ...addFunding, description: rest.description.trim(), ...(hasRemision ? { remisionGuia: { serie: remisionSerie, correlativo: remisionCorrelativo, fecha: remisionFecha } } : {}) } });
     setShowAddModal(false);
   };
   const handleEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { voucherType, voucherSeries, voucherNumber, ...paymentEdit } = editForm;
+    if (invalidEditExpense) return;
+    const { voucherType, voucherSeries, voucherNumber, funding: _funding, ...paymentEdit } = editForm;
     await editEntry.mutateAsync({ registerId: register.id, entryId: selectedEntry!.id, data: {
       ...paymentEdit,
       amount: selectedEntryIsLinked ? selectedEntry!.amount : editForm.amount,
       paymentMethodId: editForm.paymentMethodId || undefined,
       ...(!selectedEntryIsLinked ? { voucherType, voucherSeries, voucherNumber } : {}),
+      ...editFunding,
     } });
     setShowEditModal(false);
   };
@@ -141,6 +161,7 @@ export function CashRegisterPage() {
           {entry.description.replace(/\s*\[.*?\]\s*$/, '')}
           {entry.referenceId && <div className="mt-1 text-xs text-gray-500">Referencia: <span className="font-mono" title={entry.referenceId}>{entry.referenceId.slice(-8)}</span> · <Link className="font-semibold text-primary-700 hover:underline" to={entry.referenceType === 'Sale' ? '/sales' : '/credits'}>{entry.referenceType === 'Sale' ? 'Ver ventas' : 'Ver créditos'}</Link></div>}
         </div>
+        <ExpenseFundingDetail entry={entry} />
         {entry.isDeleted && <div className="text-xs text-red-500 mt-0.5 font-medium">✕ Anulado: {entry.deleteReason}</div>}
         {!entry.isDeleted && entry.editHistory?.length > 0 && (
           <div className="text-[10px] text-blue-500 mt-0.5">Editado {entry.editHistory.length}×</div>
@@ -230,6 +251,7 @@ export function CashRegisterPage() {
         {!entry.isDeleted && entry.editHistory?.length > 0 && (
           <span className="text-[10px] text-blue-500 ml-1.5">Editado {entry.editHistory.length}×</span>
         )}
+        <ExpenseFundingDetail entry={entry} />
       </div>
       {/* Método + comprobante + acciones */}
       <div className="flex items-center justify-between gap-2">
@@ -334,7 +356,7 @@ export function CashRegisterPage() {
           <span className="text-xs text-gray-500">{filteredEntries.length} de {entries.length} movimientos · El resumen superior incluye todos los activos.</span>
           {hasFilters && <button onClick={() => setFilters({ search: '', type: '', category: '', method: '', showDeleted: false })} className="rounded-lg px-3 py-2 text-xs font-bold text-primary-700 hover:bg-primary-50">Limpiar filtros</button>}
         </div>
-        {hasFilters && <div role="status" className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-primary-100 bg-primary-50/60 px-3 py-2.5 text-xs"><span className="font-semibold text-gray-600">Activos de esta vista</span><span className="font-bold tabular-nums text-primary-700">Ingresos {money(filteredSummary.income)}</span><span className="font-bold tabular-nums text-rose-700">Egresos {money(filteredSummary.expense)}</span><span className="font-bold tabular-nums text-gray-900">Neto {money(filteredSummary.balance)}</span></div>}
+        {hasFilters && <div role="status" className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-primary-100 bg-primary-50/60 px-3 py-2.5 text-xs"><span className="font-semibold text-gray-600">Activos de esta vista</span><span className="font-bold tabular-nums text-primary-700">Ingresos {money(filteredSummary.income)}</span><span className="font-bold tabular-nums text-rose-700">Egresos de caja {money(filteredSummary.expense)}</span>{filteredSummary.externalExpense > 0 && <span className="font-bold text-indigo-700">De otra caja {money(filteredSummary.externalExpense)}</span>}<span className="font-bold tabular-nums text-gray-900">Neto {money(filteredSummary.balance)}</span></div>}
       </section>
 
       {/* Entries table */}
@@ -585,7 +607,8 @@ export function CashRegisterPage() {
             <input id="cash-entry-description" value={addForm.description} onChange={e => setAddForm({ ...addForm, description: e.target.value })} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm" required /></div>
           <div><label htmlFor="cash-entry-amount" className="block text-sm font-medium text-gray-700 mb-1">Monto (S/)</label>
             <input id="cash-entry-amount" type="number" min="0.01" step="0.01" value={addForm.amount || ''} onChange={e => setAddForm({ ...addForm, amount: parseFloat(e.target.value) || 0 })} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm" required /></div>
-          <button type="submit" disabled={addEntry.isPending || !addForm.paymentMethodId || !addForm.description.trim()}
+          {addIsExpense && <ExpenseFundingFields value={addForm.funding} amount={addForm.amount} onChange={funding => setAddForm(prev => ({ ...prev, funding }))} availableCash={addIsCash ? availableCash : undefined} />}
+          <button type="submit" disabled={addEntry.isPending || !addForm.paymentMethodId || !addForm.description.trim() || invalidAddExpense}
             className={`w-full py-2.5 text-white rounded-xl font-semibold disabled:opacity-50 transition-colors ${addForm.type === 'INCOME' ? 'bg-primary-600 hover:bg-primary-700' : 'bg-red-500 hover:bg-red-600'}`}>
             {addEntry.isPending ? 'Registrando...' : addForm.type === 'INCOME' ? 'Registrar Ingreso' : 'Registrar Egreso'}
           </button>
@@ -631,9 +654,10 @@ export function CashRegisterPage() {
             {selectedEntryIsLinked && selectedEntry && entryPaymentMethod(selectedEntry) && !canCorrectMethod(selectedEntry) ? <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">{entryPaymentMethod(selectedEntry)} · Vinculado a la operación original</p> : <select aria-label="Método de pago del movimiento" value={editForm.paymentMethodId} onChange={e => setEditForm({ ...editForm, paymentMethodId: e.target.value })} className="w-full rounded-lg border border-gray-200 p-2 text-sm"><option value="">{selectedEntry ? entryPaymentMethod(selectedEntry) || 'Seleccionar método' : 'Seleccionar método'}</option>{paymentMethods.filter(pm => pm.isActive).map(pm => <option key={pm.id} value={pm.id}>{pm.name}</option>)}</select>}
             {selectedEntryIsLinked && <p className="mt-1 text-xs text-gray-500">{canCorrectMethod(selectedEntry) ? 'El cambio de método también se aplica a la venta o abono original. El importe y el comprobante ya emitido se conservan.' : 'El importe se conserva porque pertenece a la operación original.'}</p>}
           </div>
+          {isManualExpenseEdit && <ExpenseFundingFields value={editForm.funding} amount={editForm.amount} onChange={funding => setEditForm(prev => ({ ...prev, funding }))} availableCash={cashMethodKey(editMethod) === 'efectivo' ? availableEditCash : undefined} optional={selectedEntry?.amountFromRegister == null} />}
           <div><label className="block text-sm font-medium text-gray-700 mb-1">Razón del cambio <span className="text-red-500">*</span></label>
             <textarea minLength={5} value={editForm.reason} onChange={e => setEditForm({ ...editForm, reason: e.target.value })} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm" rows={2} required /></div>
-          <button type="submit" disabled={editEntry.isPending} className="w-full py-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 font-semibold transition-colors">
+          <button type="submit" disabled={editEntry.isPending || invalidEditExpense} className="w-full py-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 font-semibold transition-colors">
             {editEntry.isPending ? 'Guardando...' : 'Guardar cambio'}
           </button>
         </form>
