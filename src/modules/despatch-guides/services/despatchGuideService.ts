@@ -25,7 +25,7 @@ export const despatchStates: Record<DespatchGuideStatus, { label: string; color:
 
 export const despatchGuideService = {
   status: (): Promise<DespatchAvailability> => api.get('/despatch-guides/status').then(r => r.data.data),
-  list: (page = 1): Promise<{ data: DespatchGuide[]; total: number; page: number; limit: number }> => api.get('/despatch-guides', { params: { page, limit: 20 } }).then(r => r.data.data),
+  list: (page = 1, purchaseId?: string): Promise<{ data: DespatchGuide[]; total: number; page: number; limit: number }> => api.get('/despatch-guides', { params: { page, limit: 20, purchaseId } }).then(r => r.data.data),
   get: (id: string): Promise<DespatchGuide> => api.get(`/despatch-guides/${id}`).then(r => r.data.data),
   prepare: (purchaseId: string): Promise<DespatchPreparation> => api.get(`/despatch-guides/purchase/${purchaseId}`).then(r => r.data.data),
   create: (data: unknown): Promise<DespatchGuide> => api.post('/despatch-guides', data, { timeout: 120_000 }).then(r => r.data.data),

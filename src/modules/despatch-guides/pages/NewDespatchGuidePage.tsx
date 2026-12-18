@@ -14,6 +14,7 @@ const emptyDriver = { documentType: '1', documentNumber: '', firstName: '', last
 
 export function NewDespatchGuidePage() {
   const { id = '' } = useParams();
+  const guidesUrl = `/despatch-guides?purchaseId=${id}`;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const preparation = useQuery({ queryKey: ['despatch-guide-purchase', id], queryFn: () => despatchGuideService.prepare(id), enabled: !!id });
@@ -38,7 +39,7 @@ export function NewDespatchGuidePage() {
       if (guide.status === 'REJECTED') toast.error(guide.sunatDescription || 'La guía fue rechazada');
       else toast.success(`Guía ${guide.number}: ${despatchStates[guide.status].label}`);
       if (guide.pdfBase64 && guide.status !== 'REJECTED') { try { despatchGuideService.download(guide, 'pdf'); } catch { /* available from the list */ } }
-      navigate('/despatch-guides');
+      navigate(guidesUrl);
     },
     onError: error => toast.error(errorMessage(error)),
   });
@@ -80,7 +81,7 @@ export function NewDespatchGuidePage() {
         </div>
       </div>
       <p role="status" className={`rounded-xl border p-3 text-sm ${status.ready && !status.simulation ? 'border-primary-100 bg-primary-50 text-primary-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>{status.message}{status.series ? ` Serie: ${status.series}.` : ''}</p>
-      {previous.length > 0 && <p className="rounded-xl border border-gray-200 bg-white p-3 text-sm text-gray-700">Esta compra ya tiene {previous.length === 1 ? 'una guía' : `${previous.length} guías`}: {previous.map(guide => `${guide.number} (${despatchStates[guide.status].label})`).join(', ')}. <Link to="/despatch-guides" className="font-semibold text-primary-700 hover:underline">Ver guías</Link></p>}
+      {previous.length > 0 && <p className="rounded-xl border border-gray-200 bg-white p-3 text-sm text-gray-700">Esta compra ya tiene {previous.length === 1 ? 'una guía' : `${previous.length} guías`}: {previous.map(guide => `${guide.number} (${despatchStates[guide.status].label})`).join(', ')}. <Link to={guidesUrl} className="font-semibold text-primary-700 hover:underline">Ver guías de esta compra</Link></p>}
 
       <section className="space-y-3 rounded-xl border border-gray-200 bg-white p-4">
         <h2 className="text-sm font-bold text-gray-800">Traslado</h2>

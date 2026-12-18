@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { Download, FileText, RefreshCw, Truck } from 'lucide-react';
@@ -10,9 +9,17 @@ const day = (value?: string) => value ? new Date(value.length === 10 ? `${value}
 
 export function DespatchGuidesPage() {
   const queryClient = useQueryClient();
-  const [page, setPage] = useState(1);
+  const [params, setParams] = useSearchParams();
+  const purchaseId = params.get('purchaseId') || undefined;
+  const requestedPage = Number(params.get('page'));
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  const setPage = (next: number) => {
+    const updated = new URLSearchParams(params);
+    updated.set('page', String(next));
+    setParams(updated);
+  };
   const status = useQuery({ queryKey: ['despatch-guides-status'], queryFn: despatchGuideService.status });
-  const list = useQuery({ queryKey: ['despatch-guides', page], queryFn: () => despatchGuideService.list(page) });
+  const list = useQuery({ queryKey: ['despatch-guides', page, purchaseId], queryFn: () => despatchGuideService.list(page, purchaseId) });
   const check = useMutation({ mutationFn: despatchGuideService.check, onSuccess: guide => { queryClient.invalidateQueries({ queryKey: ['despatch-guides'] }); toast(despatchStates[guide.status].label); }, onError: error => toast.error(errorMessage(error)) });
   const download = useMutation({ mutationFn: async ({ id, format }: { id: string; format: 'pdf' | 'xml' | 'cdr' }) => despatchGuideService.download(await despatchGuideService.get(id), format), onError: error => toast.error(errorMessage(error)) });
   const guides: DespatchGuide[] = list.data?.data || [];
@@ -21,20 +28,29 @@ export function DespatchGuidesPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900"><Truck size={24} /> Guías de remisión</h1>
-        <p className="mt-1 text-sm text-gray-600">Guías de remisión remitente para recoger la mercadería de tus compras. Para emitir una, abre la compra y elige «Guía de remisión».</p>
+        <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900"><Truck size={24} /> {purchaseId ? 'Guías de esta compra' : 'Guías de remisión'}</h1>
+        {purchaseId ? <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+          <Link to={`/purchases/${purchaseId}`} className="font-semibold text-primary-700 hover:underline">Volver a la compra</Link>
+          <Link to="/despatch-guides" className="text-gray-600 hover:underline">Ver todas las guías</Link>
+        </div> : <p className="mt-1 text-sm text-gray-600">Para emitir una guía de remisión, abre la compra y elige «Nueva guía».</p>}
       </div>
       {status.data && <p role="status" className={`rounded-xl border p-3 text-sm ${status.data.ready && !status.data.simulation ? 'border-primary-100 bg-primary-50 text-primary-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>{status.data.message}{status.data.series ? ` Serie de esta sucursal: ${status.data.series}.` : ''}</p>}
       {list.isLoading ? <p className="text-sm text-gray-500">Cargando guías…</p> : list.error ? <p role="alert" className="text-sm text-red-700">{errorMessage(list.error)}</p> : guides.length === 0
-        ? <div className="rounded-xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500">Todavía no hay guías de remisión en esta sucursal. <Link to="/purchases" className="font-semibold text-primary-700 hover:underline">Ir a Compras</Link></div>
+        ? <div className="rounded-xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500">
+          {purchaseId ? 'Esta compra aún no tiene guías de remisión.' : 'Todavía no hay guías de remisión en esta sucursal.'}
+          {' '}<Link to={purchaseId ? `/purchases/${purchaseId}/despatch-guide` : '/purchases'} className="font-semibold text-primary-700 hover:underline">{purchaseId ? 'Nueva guía' : 'Ir a Compras'}</Link>
+        </div>
         : <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
           <table className="w-full min-w-[760px] text-sm">
-            <thead className="bg-gray-50 text-left text-xs uppercase text-gray-500"><tr><th className="px-4 py-3">Guía</th><th className="px-4 py-3">Proveedor</th><th className="px-4 py-3">Factura</th><th className="px-4 py-3">Traslado</th><th className="px-4 py-3">Estado</th><th className="px-4 py-3 text-right">Archivos</th></tr></thead>
+            <thead className="bg-gray-50 text-left text-xs uppercase text-gray-500"><tr><th className="px-4 py-3">Guía</th><th className="px-4 py-3">Proveedor</th><th className="px-4 py-3">Compra vinculada</th><th className="px-4 py-3">Traslado</th><th className="px-4 py-3">Estado</th><th className="px-4 py-3 text-right">Archivos</th></tr></thead>
             <tbody className="divide-y divide-gray-100">
               {guides.map(guide => <tr key={guide.id}>
                 <td className="px-4 py-3 font-mono font-semibold text-gray-900">{guide.number}<div className="font-sans text-xs font-normal text-gray-500">Emitida {day(guide.issuedAt)}</div></td>
                 <td className="px-4 py-3">{guide.supplierName}<div className="text-xs text-gray-500">RUC {guide.supplierRuc}</div></td>
-                <td className="px-4 py-3">{guide.purchaseId ? <Link className="font-semibold text-primary-700 hover:underline" to={`/purchases/${guide.purchaseId}`}>{guide.relatedDocument || 'Ver compra'}</Link> : guide.relatedDocument || '—'}</td>
+                <td className="px-4 py-3">
+                  {guide.relatedDocument && <div>{guide.relatedDocument}</div>}
+                  {guide.purchaseId ? <Link className="whitespace-nowrap font-semibold text-primary-700 hover:underline" to={`/purchases/${guide.purchaseId}`}>Ver compra</Link> : !guide.relatedDocument && '—'}
+                </td>
                 <td className="px-4 py-3">{day(guide.transferDate)}<div className="text-xs text-gray-500">{guide.transportMode === '01' ? 'Transporte público' : 'Transporte privado'}</div></td>
                 <td className="px-4 py-3"><span className={`rounded-full px-2 py-1 text-xs font-semibold ${despatchStates[guide.status].color}`}>{despatchStates[guide.status].label}</span>{guide.sunatDescription && guide.status !== 'ACCEPTED' && <div className="mt-1 max-w-xs text-xs text-gray-600">{guide.sunatDescription}</div>}</td>
                 <td className="px-4 py-3"><div className="flex justify-end gap-1">

@@ -176,12 +176,6 @@ export function PurchaseDetailPage() {
           </span>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
-          {user?.role === 'ADMIN' && <WriteAccess><Link
-            to={`/purchases/${purchase.id}/despatch-guide`}
-            className="flex items-center gap-1.5 px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50 shadow-sm"
-          >
-            <Truck size={14} /> Guía de remisión
-          </Link></WriteAccess>}
           <WriteAccess><Link
             to={`/purchases/${purchase.id}/edit`}
             className="flex items-center gap-1.5 px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50 shadow-sm"
@@ -218,7 +212,7 @@ export function PurchaseDetailPage() {
               </InfoCell>
             )}
             {remisionGuia && (
-              <InfoCell label="Guía de Remisión">
+              <InfoCell label="Guía de remisión registrada">
                 <span className="font-mono">{remisionGuia.serie}-{remisionGuia.correlativo}</span>
                 {remisionGuia.fecha && <span className="block text-xs text-gray-500 mt-0.5">{new Date(remisionGuia.fecha).toLocaleDateString('es-PE', { timeZone: 'UTC' })}</span>}
               </InfoCell>
@@ -228,6 +222,17 @@ export function PurchaseDetailPage() {
             )}
           </div>
         </SectionCard>
+
+        {user?.role === 'ADMIN' && <SectionCard title="Guías de remisión de esta compra" icon={Truck}>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link to={`/despatch-guides?purchaseId=${purchase.id}`} className="rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-primary-700 hover:bg-gray-50">
+              Ver guías vinculadas
+            </Link>
+            <WriteAccess><Link to={`/purchases/${purchase.id}/despatch-guide`} className="rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700">
+              Nueva guía
+            </Link></WriteAccess>
+          </div>
+        </SectionCard>}
 
         {/* Condiciones de crédito */}
         {isCredit && (
