@@ -1,5 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { api } from '../../shared/services/api';
+import toast from 'react-hot-toast';
+import { api, SESSION_EXPIRED_EVENT } from '../../shared/services/api';
+import { allowNextUnload, confirmDiscardChanges } from '../../shared/hooks/useUnsavedChanges';
 import type { Branch, User } from '../../shared/types';
 import { restoreSession } from '../../modules/auth/services/restoreSession';
 import { useQueryClient } from '@tanstack/react-query';
@@ -36,7 +38,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setSelectedBranch(active);
     if (active) localStorage.setItem('selectedBranchId', active.id);
     else localStorage.removeItem('selectedBranchId');
-  }, []);
+    // The selected branch was deactivated or unassigned: reload every query for the new branch.
+    if (selectedId && active?.id !== selectedId) {
+      void queryClient.invalidateQueries();
+      if (active) toast(`La sucursal anterior ya no está disponible. Ahora trabajas en ${active.name}.`, { id: 'branch-changed' });
+    }
+  }, [queryClient]);
 
   const fetchUser = useCallback(async () => {
     if (!token) {
@@ -104,7 +111,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return res.user as User;
   };
 
-  const logout = () => {
+  const logout = useCallback(() => {
     queryClient.clear();
     localStorage.removeItem('token');
     setToken(null);
@@ -113,13 +120,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setSelectedBranch(null);
     setSessionUnavailable(false);
     localStorage.removeItem('selectedBranchId');
-  };
+  }, [queryClient]);
+
+  // Any API answer 401 for the active token (expired or disabled account) ends the session.
+  useEffect(() => {
+    const expire = () => {
+      toast.error('Tu sesión expiró. Vuelve a iniciar sesión.', { id: 'session-expired' });
+      logout();
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, expire);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, expire);
+  }, [logout]);
 
   const selectBranch = (branchId: string) => {
     const branch = branches.find((item) => item.id === branchId);
-    if (!branch) return;
+    if (!branch || branch.id === selectedBranch?.id) return;
+    if (!confirmDiscardChanges('cambiar de sucursal')) return;
     localStorage.setItem('selectedBranchId', branch.id);
     setSelectedBranch(branch);
+    allowNextUnload();
     window.location.reload();
   };
 

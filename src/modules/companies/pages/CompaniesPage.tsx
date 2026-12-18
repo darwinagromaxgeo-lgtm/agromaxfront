@@ -2,18 +2,26 @@ import React, { useState } from 'react';
 import { useCompanies, useCreateCompany, useUpdateCompany, useDeleteCompany } from '../hooks/useCompanies';
 import { DataTable } from '../../../shared/components/DataTable';
 import { Modal } from '../../../shared/components/Modal';
-import { Plus, Edit2, Building2, Trash2 } from 'lucide-react';
+import { PageHeader } from '../../../shared/components/PageHeader';
+import { Button } from '../../../shared/components/Button';
+import { Badge } from '../../../shared/components/Badge';
+import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
+import { Plus, Edit2, Building2, Power } from 'lucide-react';
 import type { Company } from '../../../shared/types';
+
+const field = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/30 disabled:bg-gray-100 disabled:text-gray-500';
+const labelClass = 'mb-1 block text-sm font-medium text-gray-700';
 
 export function CompaniesPage() {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<Company | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<Company | null>(null);
+  const [statusTarget, setStatusTarget] = useState<Company | null>(null);
 
-  const { data: companies, isLoading } = useCompanies();
+  const { data: companies, isLoading, isError, refetch } = useCompanies();
   const createCompany = useCreateCompany();
   const updateCompany = useUpdateCompany();
   const deleteCompany = useDeleteCompany();
+  const saving = editing ? updateCompany.isPending : createCompany.isPending;
 
   const [form, setForm] = useState({ name: '', ruc: '', address: '', phone: '' });
 
@@ -22,92 +30,108 @@ export function CompaniesPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editing) { const { ruc, ...updateData } = form; await updateCompany.mutateAsync({ id: editing.id, data: updateData }); }
-    else await createCompany.mutateAsync(form);
-    setShowModal(false);
+    try {
+      // The RUC identifies the fiscal entity and cannot change once registered.
+      if (editing) { const { ruc: _ruc, ...updateData } = form; await updateCompany.mutateAsync({ id: editing.id, data: updateData }); }
+      else await createCompany.mutateAsync(form);
+      setShowModal(false);
+    } catch { /* The hook shows the error; the form keeps its values. */ }
   };
 
-  const list = Array.isArray(companies) ? companies : [];
+  const confirmStatus = async () => {
+    if (!statusTarget) return;
+    try {
+      if (statusTarget.isActive) await deleteCompany.mutateAsync(statusTarget.id);
+      else await updateCompany.mutateAsync({ id: statusTarget.id, data: { isActive: true } });
+      setStatusTarget(null);
+    } catch { /* toast from the hook */ }
+  };
+
+  const list: Company[] = Array.isArray(companies) ? companies : [];
+  const statusBadge = (item: Company) => <Badge tone={item.isActive ? 'success' : 'danger'}>{item.isActive ? 'Activa' : 'Inactiva'}</Badge>;
+  const actions = (item: Company) => (
+    <div className="flex gap-1">
+      <button type="button" onClick={() => openEdit(item)} className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-800" title="Editar" aria-label={`Editar ${item.name}`}><Edit2 size={16} /></button>
+      <button type="button" onClick={() => setStatusTarget(item)} className={`rounded-lg p-1.5 ${item.isActive ? 'text-red-600 hover:bg-red-50' : 'text-primary-600 hover:bg-primary-50'}`} title={item.isActive ? 'Desactivar' : 'Activar'} aria-label={`${item.isActive ? 'Desactivar' : 'Activar'} ${item.name}`}><Power size={16} /></button>
+    </div>
+  );
 
   const columns = [
-    { key: 'name', header: 'Nombre' },
-    { key: 'ruc', header: 'RUC' },
-    { key: 'address', header: 'Dirección' },
-    { key: 'phone', header: 'Teléfono' },
-    { key: 'isActive', header: 'Estado', render: (item: Company) => <span className={`px-2 py-1 rounded-full text-xs ${item.isActive ? 'bg-primary-100 text-primary-800' : 'bg-red-100 text-red-800'}`}>{item.isActive ? 'Activo' : 'Inactivo'}</span> },
-    { key: 'actions', header: 'Acciones', render: (item: Company) => (
-      <div className="flex gap-2">
-        <button onClick={() => openEdit(item)} className="text-blue-600 hover:text-blue-800"><Edit2 size={16} /></button>
-        {item.isActive && <button onClick={() => setDeleteTarget(item)} className="text-red-500 hover:text-red-700"><Trash2 size={16} /></button>}
-      </div>
-    )},
+    { key: 'name', header: 'Nombre', wrap: true, className: 'min-w-[14rem] font-medium text-gray-800' },
+    { key: 'ruc', header: 'RUC', render: (item: Company) => <span className="font-mono text-xs">{item.ruc}</span> },
+    { key: 'address', header: 'Dirección', wrap: true, className: 'min-w-[12rem]', render: (item: Company) => item.address || '—' },
+    { key: 'phone', header: 'Teléfono', render: (item: Company) => item.phone || '—' },
+    { key: 'isActive', header: 'Estado', render: statusBadge },
+    { key: 'actions', header: 'Acciones', render: actions },
   ];
+
+  const mobileCard = (company: Company) => (
+    <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+      <div className="mb-1.5 flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="font-semibold text-gray-800">{company.name}</div>
+          <span className="font-mono text-xs text-gray-500">RUC {company.ruc}</span>
+        </div>
+        {statusBadge(company)}
+      </div>
+      <div className="flex flex-col gap-0.5 text-xs text-gray-500">
+        {company.address && <span>{company.address}</span>}
+        {company.phone && <span>Tel: {company.phone}</span>}
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <Button variant="secondary" size="sm" icon={Edit2} onClick={() => openEdit(company)}>Editar</Button>
+        <Button variant={company.isActive ? 'danger-soft' : 'secondary'} size="sm" icon={Power} onClick={() => setStatusTarget(company)}>{company.isActive ? 'Desactivar' : 'Activar'}</Button>
+      </div>
+    </div>
+  );
 
   return (
     <div>
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
-        <h1 className="text-2xl font-bold text-gray-800 flex items-center gap-2"><Building2 size={24} /> Empresas</h1>
-        <button onClick={openCreate} className="flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700"><Plus size={18} /> Nueva Empresa</button>
-      </div>
+      <PageHeader title="Empresas" subtitle="Entidades fiscales (RUC) que emiten comprobantes" icon={Building2} actions={<Button icon={Plus} onClick={openCreate}>Nueva Empresa</Button>} />
 
-      {/* Mobile cards */}
-      <div className="lg:hidden space-y-2">
-        {isLoading ? (
-          <div className="py-16 text-center text-gray-400 text-sm">Cargando...</div>
-        ) : list.length === 0 ? (
-          <div className="py-16 text-center"><Building2 size={36} className="mx-auto mb-2 text-gray-200" /><p className="text-sm text-gray-400">Sin empresas registradas</p></div>
-        ) : list.map((company: Company) => (
-          <div key={company.id} className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
-            <div className="flex items-start justify-between gap-2 mb-1.5">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-semibold text-gray-800">{company.name}</span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold flex-shrink-0 ${company.isActive ? 'bg-primary-100 text-primary-800' : 'bg-red-100 text-red-800'}`}>
-                    {company.isActive ? 'Activo' : 'Inactivo'}
-                  </span>
-                </div>
-                <span className="text-xs font-mono text-gray-500">RUC: {company.ruc}</span>
-              </div>
-              <div className="flex gap-1 flex-shrink-0">
-                <button onClick={() => openEdit(company)} className="p-2 text-blue-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors">
-                  <Edit2 size={15} />
-                </button>
-                {company.isActive && <button onClick={() => setDeleteTarget(company)} className="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
-                  <Trash2 size={15} />
-                </button>}
-              </div>
-            </div>
-            <div className="flex flex-col gap-0.5 text-xs text-gray-500">
-              {company.address && <span>{company.address}</span>}
-              {company.phone && <span>Tel: {company.phone}</span>}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Desktop table */}
-      <div className="hidden lg:block">
-        <DataTable columns={columns} data={list} isLoading={isLoading} />
-      </div>
-      <Modal isOpen={!!deleteTarget} onClose={() => setDeleteTarget(null)} title="Desactivar Empresa">
-        <div className="space-y-4">
-          <p className="text-gray-600 text-sm">¿Deseas desactivar la empresa <strong>{deleteTarget?.name}</strong>? Ya no aparecerá en listados ni en nuevas operaciones, pero su historial se mantiene intacto.</p>
-          <div className="flex gap-3 justify-end">
-            <button onClick={() => setDeleteTarget(null)} className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 text-sm">Cancelar</button>
-            <button onClick={async () => { if (deleteTarget) { await deleteCompany.mutateAsync(deleteTarget.id); setDeleteTarget(null); } }} disabled={deleteCompany.isPending} className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50 text-sm">
-              {deleteCompany.isPending ? 'Desactivando...' : 'Desactivar'}
-            </button>
-          </div>
+      {isError ? (
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          No se pudieron cargar las empresas. <button type="button" className="font-semibold underline" onClick={() => refetch()}>Volver a intentar</button>
         </div>
-      </Modal>
+      ) : (
+        <DataTable
+          columns={columns}
+          data={list}
+          isLoading={isLoading}
+          mobileCard={mobileCard}
+          emptyState={<div className="text-sm text-gray-400"><Building2 size={32} className="mx-auto mb-2 text-gray-300" aria-hidden="true" />Sin empresas registradas</div>}
+        />
+      )}
 
-      <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={editing ? 'Editar Empresa' : 'Nueva Empresa'}>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div><label className="block text-sm font-medium text-gray-700 mb-1">Nombre</label><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full px-3 py-2 border rounded-lg" required /></div>
-          <div><label className="block text-sm font-medium text-gray-700 mb-1">RUC (11 dígitos)</label><input value={form.ruc} onChange={(e) => setForm({ ...form, ruc: e.target.value })} className="w-full px-3 py-2 border rounded-lg" maxLength={11} pattern="\d{11}" required /></div>
-          <div><label className="block text-sm font-medium text-gray-700 mb-1">Dirección</label><input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className="w-full px-3 py-2 border rounded-lg" /></div>
-          <div><label className="block text-sm font-medium text-gray-700 mb-1">Teléfono</label><input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="w-full px-3 py-2 border rounded-lg" /></div>
-          <button type="submit" disabled={editing ? updateCompany.isPending : createCompany.isPending} className="w-full py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed">{editing ? (updateCompany.isPending ? 'Actualizando...' : 'Actualizar') : (createCompany.isPending ? 'Creando...' : 'Crear')}</button>
+      <ConfirmDialog
+        isOpen={!!statusTarget}
+        title={statusTarget?.isActive ? 'Desactivar empresa' : 'Activar empresa'}
+        message={statusTarget?.isActive
+          ? <>¿Deseas desactivar la empresa <strong>{statusTarget?.name}</strong>? Ya no aparecerá en listados ni en nuevas operaciones, pero su historial se mantiene intacto.</>
+          : <>¿Deseas activar la empresa <strong>{statusTarget?.name}</strong>? Volverá a estar disponible para nuevas operaciones.</>}
+        confirmLabel={statusTarget?.isActive ? 'Desactivar' : 'Activar'}
+        tone={statusTarget?.isActive ? 'danger' : 'primary'}
+        loading={deleteCompany.isPending || (!!statusTarget && !statusTarget.isActive && updateCompany.isPending)}
+        onConfirm={confirmStatus}
+        onCancel={() => setStatusTarget(null)}
+      />
+
+      <Modal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        closeDisabled={saving}
+        title={editing ? 'Editar Empresa' : 'Nueva Empresa'}
+        footer={<Button type="submit" form="company-form" fullWidth loading={saving} loadingText={editing ? 'Actualizando…' : 'Creando…'}>{editing ? 'Actualizar' : 'Crear'}</Button>}
+      >
+        <form id="company-form" onSubmit={handleSubmit} className="space-y-4">
+          <div><label htmlFor="company-name" className={labelClass}>Nombre</label><input id="company-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={field} required /></div>
+          <div>
+            <label htmlFor="company-ruc" className={labelClass}>RUC (11 dígitos)</label>
+            <input id="company-ruc" inputMode="numeric" value={form.ruc} disabled={!!editing} onChange={(e) => setForm({ ...form, ruc: e.target.value.replace(/\D/g, '') })} className={field} maxLength={11} pattern="\d{11}" required />
+            {editing && <p className="mt-1 text-xs text-gray-500">El RUC no se puede modificar. Si cambió, registra una nueva empresa.</p>}
+          </div>
+          <div><label htmlFor="company-address" className={labelClass}>Dirección</label><input id="company-address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className={field} /></div>
+          <div><label htmlFor="company-phone" className={labelClass}>Teléfono</label><input id="company-phone" type="tel" inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={field} /></div>
         </form>
       </Modal>
     </div>

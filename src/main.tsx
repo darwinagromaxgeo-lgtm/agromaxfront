@@ -29,7 +29,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <AppRoutes />
-          <Toaster position="top-right" />
+          <Toaster position="top-center" containerStyle={{ top: 'calc(4.75rem + env(safe-area-inset-top))' }} />
         </AuthProvider>
       </QueryClientProvider>
     </BrowserRouter>

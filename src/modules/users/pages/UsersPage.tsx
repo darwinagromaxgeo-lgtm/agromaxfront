@@ -3,16 +3,30 @@ import { useUsers, useCreateUser, useUpdateUser, useChangePassword, useToggleUse
 import { DataTable } from '../../../shared/components/DataTable';
 import { Modal } from '../../../shared/components/Modal';
 import { Pagination } from '../../../shared/components/Pagination';
+import { PageHeader } from '../../../shared/components/PageHeader';
+import { Button } from '../../../shared/components/Button';
+import { Badge, type BadgeTone } from '../../../shared/components/Badge';
+import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
 import { useDebounce } from '../../../shared/hooks/useDebounce';
-import { Plus, Search, Edit2, Key, Power } from 'lucide-react';
+import { roleLabel } from '../../../shared/utils/accessPolicy';
+import { Plus, Search, Edit2, Key, Power, Shield } from 'lucide-react';
 import type { User } from '../../../shared/types';
 import { userError } from '../utils/userError';
 import { useAuth } from '../../../app/providers/AuthProvider';
 
+const ROLE_OPTIONS = [
+  { value: 'VENDEDOR', label: 'Vendedor · POS, ventas y clientes' },
+  { value: 'CONTABILIDAD', label: 'Contabilidad · consulta y descarga' },
+  { value: 'ALMACENERO', label: 'Almacenero · stock, kardex y traslados' },
+  { value: 'ADMIN', label: 'Administrador · acceso total' },
+];
+const ROLE_TONE: Record<string, BadgeTone> = { ADMIN: 'brand', VENDEDOR: 'info', CONTABILIDAD: 'neutral', ALMACENERO: 'warning' };
+const field = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/30 disabled:bg-gray-100 disabled:text-gray-500';
+const labelClass = 'mb-1 block text-sm font-medium text-gray-700';
+
 export function UsersPage() {
   const { user: currentUser, branches, selectedBranch } = useAuth();
   const canManageUsers = currentUser?.role === 'ADMIN';
-  const isVendedor = currentUser?.role === 'VENDEDOR';
 
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
@@ -22,17 +36,17 @@ export function UsersPage() {
 
   const [createError, setCreateError] = useState('');
   const [editError, setEditError] = useState('');
+  const [passwordError, setPasswordError] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [passwordUser, setPasswordUser] = useState<User | null>(null);
+  const [statusTarget, setStatusTarget] = useState<User | null>(null);
 
-  const params: any = isVendedor
-    ? { page: 1, limit: 20, search: currentUser?.username ?? '' }
-    : { page, limit: 20, search: debouncedSearch };
-  if (!isVendedor && roleFilter) params.role = roleFilter;
-  if (!isVendedor && statusFilter) params.isActive = statusFilter;
+  const params: any = { page, limit: 20, search: debouncedSearch };
+  if (roleFilter) params.role = roleFilter;
+  if (statusFilter) params.isActive = statusFilter;
 
-  const { data, isLoading } = useUsers(params, canManageUsers);
+  const { data, isLoading, isError, refetch } = useUsers(params, canManageUsers);
   const createUser = useCreateUser();
   const updateUser = useUpdateUser();
   const changePassword = useChangePassword();
@@ -41,6 +55,8 @@ export function UsersPage() {
   const [createForm, setCreateForm] = useState({ username: '', email: '', password: '', fullName: '', role: 'VENDEDOR', branchIds: [] as string[], canTransferStock: false });
   const [editForm, setEditForm] = useState({ fullName: '', role: '', username: '', email: '', branchIds: [] as string[], canTransferStock: false });
   const [passwordForm, setPasswordForm] = useState({ newPassword: '' });
+
+  const isSelf = (account: User | null) => !!account && !!currentUser && (account.id === currentUser.id || account.username === currentUser.username);
 
   const openCreate = () => {
     if (!canManageUsers) return;
@@ -56,6 +72,7 @@ export function UsersPage() {
   };
 
   const openPassword = (user: User) => {
+    setPasswordError('');
     setPasswordUser(user);
     setPasswordForm({ newPassword: '' });
   };
@@ -90,222 +107,235 @@ export function UsersPage() {
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!passwordUser) return;
-    await changePassword.mutateAsync({ id: passwordUser.id, data: passwordForm });
-    setPasswordUser(null);
+    if (!passwordUser || changePassword.isPending) return;
+    setPasswordError('');
+    try {
+      await changePassword.mutateAsync({ id: passwordUser.id, data: passwordForm });
+      setPasswordUser(null);
+    } catch (error) { setPasswordError(userError(error, 'No se pudo cambiar la contraseña')); }
   };
 
-  const allUsers: User[] = data?.data || [];
-  const users = isVendedor ? allUsers.filter(u => u.id === currentUser?.id) : allUsers;
-  const total = isVendedor ? users.length : (data?.total || 0);
+  const confirmToggle = async () => {
+    if (!statusTarget) return;
+    try {
+      await toggleStatus.mutateAsync(statusTarget.id);
+      setStatusTarget(null);
+    } catch { /* The hook already shows the error; the dialog stays open to retry or cancel. */ }
+  };
+
+  const users: User[] = data?.data || [];
+  const total = data?.total || 0;
 
   const assignedBranches = (account: User) => account.role === 'ADMIN' ? 'Todas las sucursales' : (account.branchAssignments || []).map(assignment => branches.find(branch => branch.id === assignment.branchId)?.name || 'Sucursal no disponible').join(', ') || 'Sin sucursal asignada';
+  const roleBadge = (account: User) => <Badge tone={ROLE_TONE[account.role] || 'neutral'}>{roleLabel(account.role)}</Badge>;
+  const statusBadge = (account: User) => <Badge tone={account.isActive ? 'success' : 'danger'}>{account.isActive ? 'Activo' : 'Inactivo'}</Badge>;
 
   const columns = [
-    { key: 'fullName', header: 'Nombre' },
-    { key: 'username', header: 'Usuario' },
-    { key: 'branchAssignments', header: 'Sucursales', render: (item: User) => <span className="text-sm">{assignedBranches(item)}</span> },
-    { key: 'email', header: 'Email', render: (item: User) => <span>{item.email || '-'}</span> },
-    {
-      key: 'role', header: 'Rol', render: (item: User) => (
-        <span className={`px-2 py-1 rounded-full text-xs font-medium ${item.role === 'ADMIN' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'}`}>
-          {item.role}
-        </span>
-      ),
-    },
-    {
-      key: 'isActive', header: 'Estado', render: (item: User) => (
-        <span className={`px-2 py-1 rounded-full text-xs ${item.isActive ? 'bg-primary-100 text-primary-800' : 'bg-red-100 text-red-800'}`}>
-          {item.isActive ? 'Activo' : 'Inactivo'}
-        </span>
-      ),
-    },
+    { key: 'fullName', header: 'Nombre', render: (item: User) => <span className="font-medium text-gray-800">{item.fullName}{isSelf(item) && <span className="ml-1.5 text-xs font-normal text-gray-400">(tú)</span>}</span> },
+    { key: 'username', header: 'Usuario', render: (item: User) => <span className="font-mono text-xs text-gray-600">@{item.username}</span> },
+    { key: 'branchAssignments', header: 'Sucursales', wrap: true, className: 'min-w-[10rem]', render: (item: User) => <span className="text-sm">{assignedBranches(item)}</span> },
+    { key: 'email', header: 'Email', render: (item: User) => <span>{item.email || '—'}</span> },
+    { key: 'role', header: 'Rol', render: roleBadge },
+    { key: 'isActive', header: 'Estado', render: statusBadge },
     {
       key: 'actions', header: 'Acciones', render: (item: User) => (
-        <div className="flex gap-2">
-          <button onClick={() => openEdit(item)} className="text-blue-600 hover:text-blue-800" title="Editar"><Edit2 size={16} /></button>
-          <button onClick={() => openPassword(item)} className="text-yellow-600 hover:text-yellow-800" title="Cambiar contrasena"><Key size={16} /></button>
-          {!isVendedor && (
-            <button onClick={() => toggleStatus.mutate(item.id)} disabled={toggleStatus.isPending} className={`${item.isActive ? 'text-red-600 hover:text-red-800' : 'text-primary-600 hover:text-primary-800'} disabled:opacity-40 disabled:cursor-not-allowed`} title={item.isActive ? 'Desactivar' : 'Activar'}><Power size={16} /></button>
+        <div className="flex gap-1">
+          <button type="button" onClick={() => openEdit(item)} className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-800" title="Editar" aria-label={`Editar a ${item.fullName}`}><Edit2 size={16} /></button>
+          <button type="button" onClick={() => openPassword(item)} className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-800" title="Cambiar contraseña" aria-label={`Cambiar la contraseña de ${item.fullName}`}><Key size={16} /></button>
+          {!isSelf(item) && (
+            <button type="button" onClick={() => setStatusTarget(item)} className={`rounded-lg p-1.5 ${item.isActive ? 'text-red-600 hover:bg-red-50' : 'text-primary-600 hover:bg-primary-50'}`} title={item.isActive ? 'Desactivar' : 'Activar'} aria-label={`${item.isActive ? 'Desactivar' : 'Activar'} a ${item.fullName}`}><Power size={16} /></button>
           )}
         </div>
       ),
     },
   ];
 
+  const mobileCard = (user: User) => (
+    <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+      <div className="mb-1 flex items-start justify-between gap-2">
+        <span className="font-semibold leading-snug text-gray-800">{user.fullName}{isSelf(user) && <span className="ml-1.5 text-xs font-normal text-gray-400">(tú)</span>}</span>
+        {roleBadge(user)}
+      </div>
+      <div className="mb-1 flex flex-wrap items-center gap-2">
+        <span className="font-mono text-xs text-gray-500">@{user.username}</span>
+        {statusBadge(user)}
+      </div>
+      <p className="mb-2 text-xs text-gray-600">{assignedBranches(user)}</p>
+      {user.email && <p className="mb-3 truncate text-xs text-gray-400">{user.email}</p>}
+      <div className={`grid gap-2 ${isSelf(user) ? 'grid-cols-2' : 'grid-cols-3'}`}>
+        <Button variant="secondary" size="sm" icon={Edit2} onClick={() => openEdit(user)}>Editar</Button>
+        <Button variant="secondary" size="sm" icon={Key} onClick={() => openPassword(user)}>Contraseña</Button>
+        {!isSelf(user) && (
+          <Button variant={user.isActive ? 'danger-soft' : 'secondary'} size="sm" icon={Power} onClick={() => setStatusTarget(user)}>
+            {user.isActive ? 'Desactivar' : 'Activar'}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+
   if (!canManageUsers) return <p role="alert" className="text-sm text-gray-600">Solo un administrador puede gestionar usuarios.</p>;
+
+  const branchChecklist = (selected: string[], onToggle: (id: string) => void, prefix: string) => (
+    <div className="space-y-2">
+      {branches.map(branch => (
+        <label key={branch.id} htmlFor={`${prefix}-${branch.id}`} className="flex items-center gap-2 text-sm text-gray-700">
+          <input id={`${prefix}-${branch.id}`} type="checkbox" aria-label={branch.name} checked={selected.includes(branch.id)} onChange={() => onToggle(branch.id)} />
+          {branch.code} · {branch.name}
+        </label>
+      ))}
+      {!branches.length && <p className="text-sm text-amber-800">No hay sucursales disponibles para asignar.</p>}
+    </div>
+  );
+  const editingSelf = isSelf(editingUser);
 
   return (
     <div>
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
-        <h1 className="text-2xl font-bold text-gray-800">Usuarios</h1>
-        {!isVendedor && (
-          <button onClick={openCreate} className="flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700">
-            <Plus size={18} /> Nuevo Usuario
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Usuarios"
+        subtitle="Accesos, roles y sucursales del personal"
+        icon={Shield}
+        actions={<Button icon={Plus} onClick={openCreate}>Nuevo Usuario</Button>}
+      />
 
-      {!isVendedor && (
-        <div className="mb-4 flex flex-col gap-2">
-          <div className="relative">
-            <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input
-              type="text" placeholder="Buscar por nombre o usuario..." value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-              className="w-full pl-10 pr-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <select value={roleFilter} onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }} className="px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 text-sm">
-              <option value="">Todos los roles</option>
-              <option value="ADMIN">Admin</option>
-              <option value="VENDEDOR">Vendedor</option>
-              <option value="CONTABILIDAD">Contabilidad · consulta y descarga</option>
-            </select>
-            <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="px-3 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 text-sm">
-              <option value="">Todos los estados</option>
-              <option value="true">Activo</option>
-              <option value="false">Inactivo</option>
-            </select>
-          </div>
+      <div className="mb-4 flex flex-col gap-2">
+        <div className="relative">
+          <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
+          <input
+            type="search" placeholder="Buscar por nombre o usuario…" value={search} aria-label="Buscar usuarios"
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            className={`${field} pl-10`}
+          />
         </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <select aria-label="Filtrar por rol" value={roleFilter} onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }} className={field}>
+            <option value="">Todos los roles</option>
+            <option value="ADMIN">Administrador</option>
+            <option value="VENDEDOR">Vendedor</option>
+            <option value="CONTABILIDAD">Contabilidad</option>
+            <option value="ALMACENERO">Almacenero</option>
+          </select>
+          <select aria-label="Filtrar por estado" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className={field}>
+            <option value="">Todos los estados</option>
+            <option value="true">Activo</option>
+            <option value="false">Inactivo</option>
+          </select>
+        </div>
+      </div>
+
+      {isError ? (
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          No se pudieron cargar los usuarios. <button type="button" className="font-semibold underline" onClick={() => refetch()}>Volver a intentar</button>
+        </div>
+      ) : (
+        <DataTable columns={columns} data={users} isLoading={isLoading} mobileCard={mobileCard} emptyState={<span className="text-sm text-gray-400">Sin usuarios para estos filtros</span>} />
       )}
-
-      {/* Mobile cards */}
-      <div className="lg:hidden space-y-2">
-        {isLoading ? (
-          <div className="py-16 text-center text-gray-400 text-sm">Cargando...</div>
-        ) : users.length === 0 ? (
-          <div className="py-16 text-center text-gray-400 text-sm">Sin usuarios</div>
-        ) : users.map((user: User) => (
-          <div key={user.id} className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
-            {/* Name + role */}
-            <div className="flex items-start justify-between gap-2 mb-1">
-              <span className="font-semibold text-gray-800 leading-snug">{user.fullName}</span>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold flex-shrink-0 ${user.role === 'ADMIN' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'}`}>
-                {user.role}
-              </span>
-            </div>
-            {/* Username + status */}
-            <div className="flex items-center gap-2 mb-1 flex-wrap">
-              <span className="text-xs text-gray-500 font-mono">@{user.username}</span>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${user.isActive ? 'bg-primary-100 text-primary-800' : 'bg-red-100 text-red-800'}`}>
-                {user.isActive ? 'Activo' : 'Inactivo'}
-              </span>
-            </div>
-            <p className="text-xs text-gray-600 mb-2">{assignedBranches(user)}</p>
-            {user.email && <p className="text-xs text-gray-400 mb-3 truncate">{user.email}</p>}
-            {/* Actions */}
-            <div className={`grid gap-2 ${isVendedor ? 'grid-cols-2' : 'grid-cols-3'}`}>
-              <button onClick={() => openEdit(user)} className="flex items-center justify-center gap-1.5 py-2 text-xs font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors">
-                <Edit2 size={13} /> Editar
-              </button>
-              <button onClick={() => openPassword(user)} className="flex items-center justify-center gap-1.5 py-2 text-xs font-medium text-yellow-700 bg-yellow-50 hover:bg-yellow-100 rounded-lg transition-colors">
-                <Key size={13} /> Clave
-              </button>
-              {!isVendedor && (
-                <button
-                  onClick={() => toggleStatus.mutate(user.id)}
-                  disabled={toggleStatus.isPending}
-                  className={`flex items-center justify-center gap-1.5 py-2 text-xs font-medium rounded-lg transition-colors disabled:opacity-40 ${user.isActive ? 'text-red-600 bg-red-50 hover:bg-red-100' : 'text-primary-600 bg-primary-50 hover:bg-primary-100'}`}>
-                  <Power size={13} /> {user.isActive ? 'Desact.' : 'Activar'}
-                </button>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Desktop table */}
-      <div className="hidden lg:block">
-        <DataTable columns={columns} data={users} isLoading={isLoading} />
-      </div>
 
       <Pagination page={page} totalPages={Math.ceil(total / 20)} onPageChange={setPage} />
 
       {/* Modal Crear */}
-      <Modal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} title="Nuevo Usuario" closeDisabled={createUser.isPending}>
-        <form onSubmit={handleCreate} className="space-y-4">
-          {createForm.role !== 'ADMIN' && <fieldset className="rounded-lg border border-gray-200 p-3"><legend className="px-1 text-sm font-medium text-gray-700">Sucursales asignadas *</legend><p className="mb-2 text-xs text-gray-500">El usuario tendrá acceso a las sucursales que marques.</p><div className="space-y-2">{branches.map(branch => <label key={branch.id} className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" aria-label={branch.name} checked={createForm.branchIds.includes(branch.id)} onChange={() => setCreateForm({ ...createForm, branchIds: createForm.branchIds.includes(branch.id) ? createForm.branchIds.filter(id => id !== branch.id) : [...createForm.branchIds, branch.id] })} />{branch.code} · {branch.name}</label>)}</div>{!branches.length && <p className="text-sm text-amber-800">No hay sucursales disponibles para asignar.</p>}</fieldset>}
+      <Modal
+        isOpen={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        title="Nuevo Usuario"
+        closeDisabled={createUser.isPending}
+        footer={<Button type="submit" form="user-create-form" fullWidth loading={createUser.isPending} loadingText="Creando…">Crear Usuario</Button>}
+      >
+        <form id="user-create-form" onSubmit={handleCreate} className="space-y-4">
+          {createForm.role !== 'ADMIN' && <fieldset className="rounded-lg border border-gray-200 p-3"><legend className="px-1 text-sm font-medium text-gray-700">Sucursales asignadas *</legend><p className="mb-2 text-xs text-gray-500">El usuario tendrá acceso a las sucursales que marques.</p>{branchChecklist(createForm.branchIds, id => setCreateForm({ ...createForm, branchIds: createForm.branchIds.includes(id) ? createForm.branchIds.filter(item => item !== id) : [...createForm.branchIds, id] }), 'create-branch')}</fieldset>}
           {createError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{createError}</p>}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Nombre completo</label>
-            <input aria-label="Nombre completo" minLength={2} value={createForm.fullName} onChange={(e) => setCreateForm({ ...createForm, fullName: e.target.value })} className="w-full px-3 py-2 border rounded-lg" required />
+            <label htmlFor="create-fullname" className={labelClass}>Nombre completo</label>
+            <input id="create-fullname" aria-label="Nombre completo" minLength={2} value={createForm.fullName} onChange={(e) => setCreateForm({ ...createForm, fullName: e.target.value })} className={field} required />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Usuario</label>
-            <input aria-label="Usuario" autoComplete="username" value={createForm.username} onChange={(e) => setCreateForm({ ...createForm, username: e.target.value })} className="w-full px-3 py-2 border rounded-lg" required minLength={3} />
+            <label htmlFor="create-username" className={labelClass}>Usuario</label>
+            <input id="create-username" aria-label="Usuario" autoComplete="username" autoCapitalize="none" spellCheck={false} value={createForm.username} onChange={(e) => setCreateForm({ ...createForm, username: e.target.value })} className={field} required minLength={3} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Email <span className="text-gray-400">(opcional)</span></label>
-            <input aria-label="Correo electrónico" type="email" value={createForm.email} onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })} className="w-full px-3 py-2 border rounded-lg" />
+            <label htmlFor="create-email" className={labelClass}>Email <span className="text-gray-400">(opcional)</span></label>
+            <input id="create-email" aria-label="Correo electrónico" type="email" value={createForm.email} onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })} className={field} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Contrasena</label>
-            <input aria-label="Contraseña" autoComplete="new-password" type="password" value={createForm.password} onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })} className="w-full px-3 py-2 border rounded-lg" required minLength={6} />
+            <label htmlFor="create-password" className={labelClass}>Contraseña</label>
+            <input id="create-password" aria-label="Contraseña" autoComplete="new-password" type="password" value={createForm.password} onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })} className={field} required minLength={6} />
+            <p className="mt-1 text-xs text-gray-500">Mínimo 6 caracteres.</p>
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Rol</label>
-            <select aria-label="Rol" value={createForm.role} onChange={(e) => setCreateForm({ ...createForm, role: e.target.value })} className="w-full px-3 py-2 border rounded-lg">
-              <option value="VENDEDOR">Vendedor</option>
-              <option value="CONTABILIDAD">Contabilidad · consulta y descarga</option>
-              <option value="ALMACENERO">Almacenero</option>
-              <option value="ADMIN">Admin</option>
+            <label htmlFor="create-role" className={labelClass}>Rol</label>
+            <select id="create-role" aria-label="Rol" value={createForm.role} onChange={(e) => setCreateForm({ ...createForm, role: e.target.value })} className={field}>
+              {ROLE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
           </div>
           {createForm.role === 'VENDEDOR' && <label className="flex items-start gap-3 rounded-lg border border-gray-200 p-3 text-sm text-gray-700"><input type="checkbox" aria-label="Permitir transferencias entre sucursales" checked={createForm.canTransferStock} onChange={event => setCreateForm({ ...createForm, canTransferStock: event.target.checked })} className="mt-0.5" /><span><strong>Permitir transferencias entre sucursales</strong><span className="mt-1 block text-xs text-gray-500">Podrá trasladar productos desde sus sucursales asignadas.</span></span></label>}
-          <button type="submit" disabled={createUser.isPending} className="w-full py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50">
-            {createUser.isPending ? 'Creando...' : 'Crear Usuario'}
-          </button>
         </form>
       </Modal>
 
       {/* Modal Editar */}
-      <Modal isOpen={!!editingUser} onClose={() => setEditingUser(null)} title="Editar Usuario" closeDisabled={updateUser.isPending}>
-        <form onSubmit={handleEdit} className="space-y-4">
+      <Modal
+        isOpen={!!editingUser}
+        onClose={() => setEditingUser(null)}
+        title="Editar Usuario"
+        closeDisabled={updateUser.isPending}
+        footer={<Button type="submit" form="user-edit-form" fullWidth loading={updateUser.isPending} loadingText="Guardando…">Guardar cambios</Button>}
+      >
+        <form id="user-edit-form" onSubmit={handleEdit} className="space-y-4">
           {editError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{editError}</p>}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Nombre completo</label>
-            <input minLength={2} value={editForm.fullName} onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })} className="w-full px-3 py-2 border rounded-lg" required />
+            <label htmlFor="edit-fullname" className={labelClass}>Nombre completo</label>
+            <input id="edit-fullname" minLength={2} value={editForm.fullName} onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })} className={field} required />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Usuario</label>
-            <input value={editForm.username} onChange={(e) => setEditForm({ ...editForm, username: e.target.value })} className="w-full px-3 py-2 border rounded-lg" required minLength={3} />
+            <label htmlFor="edit-username" className={labelClass}>Usuario</label>
+            <input id="edit-username" autoCapitalize="none" spellCheck={false} value={editForm.username} onChange={(e) => setEditForm({ ...editForm, username: e.target.value })} className={field} required minLength={3} />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Email <span className="text-gray-400">(opcional)</span></label>
-            <input type="email" value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} className="w-full px-3 py-2 border rounded-lg" />
+            <label htmlFor="edit-email" className={labelClass}>Email <span className="text-gray-400">(opcional)</span></label>
+            <input id="edit-email" type="email" value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} className={field} />
           </div>
-          {editForm.role !== 'ADMIN' && <div><label className="block text-sm font-medium text-gray-700 mb-2">Sucursales asignadas</label><div className="space-y-2">{branches.map((branch) => <label key={branch.id} className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={editForm.branchIds.includes(branch.id)} onChange={() => setEditForm({ ...editForm, branchIds: editForm.branchIds.includes(branch.id) ? editForm.branchIds.filter((id) => id !== branch.id) : [...editForm.branchIds, branch.id] })} />{branch.code} · {branch.name}</label>)}</div></div>}
+          {editForm.role !== 'ADMIN' && <fieldset className="rounded-lg border border-gray-200 p-3"><legend className="px-1 text-sm font-medium text-gray-700">Sucursales asignadas *</legend>{branchChecklist(editForm.branchIds, id => setEditForm({ ...editForm, branchIds: editForm.branchIds.includes(id) ? editForm.branchIds.filter(item => item !== id) : [...editForm.branchIds, id] }), 'edit-branch')}</fieldset>}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Rol</label>
-            <select value={editForm.role} onChange={(e) => setEditForm({ ...editForm, role: e.target.value })} className="w-full px-3 py-2 border rounded-lg">
-              <option value="VENDEDOR">Vendedor</option>
-              <option value="CONTABILIDAD">Contabilidad · consulta y descarga</option>
-              <option value="ALMACENERO">Almacenero</option>
-              <option value="ADMIN">Admin</option>
+            <label htmlFor="edit-role" className={labelClass}>Rol</label>
+            <select id="edit-role" value={editForm.role} disabled={editingSelf} onChange={(e) => setEditForm({ ...editForm, role: e.target.value })} className={field}>
+              {ROLE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+              {!ROLE_OPTIONS.some(option => option.value === editForm.role) && editForm.role && <option value={editForm.role}>{roleLabel(editForm.role)}</option>}
             </select>
+            {editingSelf && <p className="mt-1 text-xs text-gray-500">No puedes cambiar tu propio rol. Pide a otro administrador que lo haga.</p>}
           </div>
           {editForm.role === 'VENDEDOR' && <label className="flex items-start gap-3 rounded-lg border border-gray-200 p-3 text-sm text-gray-700"><input type="checkbox" aria-label="Permitir transferencias entre sucursales" checked={editForm.canTransferStock} onChange={event => setEditForm({ ...editForm, canTransferStock: event.target.checked })} className="mt-0.5" /><span><strong>Permitir transferencias entre sucursales</strong><span className="mt-1 block text-xs text-gray-500">Podrá trasladar productos desde sus sucursales asignadas.</span></span></label>}
-          <button type="submit" disabled={updateUser.isPending} className="w-full py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50">
-            {updateUser.isPending ? 'Guardando...' : 'Guardar Cambios'}
-          </button>
         </form>
       </Modal>
 
-      {/* Modal Cambiar Contrasena */}
-      <Modal isOpen={!!passwordUser} onClose={() => setPasswordUser(null)} title={`Cambiar contrasena - ${passwordUser?.fullName}`}>
-        <form onSubmit={handlePasswordChange} className="space-y-4">
+      {/* Modal Cambiar contraseña */}
+      <Modal
+        isOpen={!!passwordUser}
+        onClose={() => setPasswordUser(null)}
+        title={`Cambiar contraseña · ${passwordUser?.fullName || ''}`}
+        closeDisabled={changePassword.isPending}
+        footer={<Button type="submit" form="user-password-form" fullWidth loading={changePassword.isPending} loadingText="Cambiando…">Cambiar contraseña</Button>}
+      >
+        <form id="user-password-form" onSubmit={handlePasswordChange} className="space-y-4">
+          {passwordError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{passwordError}</p>}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Nueva contrasena</label>
-            <input type="password" value={passwordForm.newPassword} onChange={(e) => setPasswordForm({ newPassword: e.target.value })} className="w-full px-3 py-2 border rounded-lg" required minLength={6} />
+            <label htmlFor="new-password" className={labelClass}>Nueva contraseña</label>
+            <input id="new-password" type="password" autoComplete="new-password" value={passwordForm.newPassword} onChange={(e) => setPasswordForm({ newPassword: e.target.value })} className={field} required minLength={6} />
+            <p className="mt-1 text-xs text-gray-500">Mínimo 6 caracteres. Compártela con la persona por un canal seguro.</p>
           </div>
-          <button type="submit" disabled={changePassword.isPending} className="w-full py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50">
-            {changePassword.isPending ? 'Cambiando...' : 'Cambiar Contrasena'}
-          </button>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        isOpen={!!statusTarget}
+        title={statusTarget?.isActive ? 'Desactivar usuario' : 'Activar usuario'}
+        message={statusTarget?.isActive
+          ? <>¿Deseas desactivar a <strong>{statusTarget?.fullName}</strong>? Ya no podrá ingresar al sistema y sus sesiones abiertas se cerrarán. Su historial se conserva.</>
+          : <>¿Deseas activar a <strong>{statusTarget?.fullName}</strong>? Podrá volver a ingresar con su usuario y contraseña.</>}
+        confirmLabel={statusTarget?.isActive ? 'Desactivar' : 'Activar'}
+        tone={statusTarget?.isActive ? 'danger' : 'primary'}
+        loading={toggleStatus.isPending}
+        onConfirm={confirmToggle}
+        onCancel={() => setStatusTarget(null)}
+      />
     </div>
   );
 }

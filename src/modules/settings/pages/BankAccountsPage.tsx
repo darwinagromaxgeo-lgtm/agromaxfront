@@ -5,6 +5,10 @@ import toast from 'react-hot-toast';
 import { useCompanies } from '../../companies/hooks/useCompanies';
 import { companyService } from '../../companies/services/companyService';
 import type { Company, CompanyBankAccount } from '../../../shared/types';
+import { PageHeader } from '../../../shared/components/PageHeader';
+import { Button } from '../../../shared/components/Button';
+import { confirmDiscardChanges, useUnsavedChanges } from '../../../shared/hooks/useUnsavedChanges';
+import { apiErrorMessage } from '../../../shared/utils/apiError';
 
 const field = 'mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500';
 export function BankAccountsPage() {
@@ -32,9 +36,11 @@ export function BankAccountsPage() {
       if (currentCompany.current === result.id) load(result);
       toast.success('Cuentas y billeteras guardadas');
     },
-    onError: (failure: any) => { const message = failure.response?.data?.message; setError(Array.isArray(message) ? message.join('. ') : message || 'No se pudieron guardar las cuentas. Tus cambios se conservan'); },
+    onError: (failure: unknown) => setError(apiErrorMessage(failure, 'No se pudieron guardar las cuentas. Tus cambios se conservan')),
   });
   const dirty = JSON.stringify(accounts) !== baseline;
+  useUnsavedChanges(dirty, 'Hay cuentas o billeteras sin guardar.');
+  const changeCompany = (id: string) => { if (id === companyId || !dirty || confirmDiscardChanges('cambiar de empresa')) setCompanyId(id); };
   const edit = (index: number, patch: Partial<CompanyBankAccount>) => setAccounts(previous => previous.map((account, position) => position === index ? { ...account, ...patch } : account));
   const add = (type: NonNullable<CompanyBankAccount['type']>) => setAccounts(previous => [...previous, {
     type, bank: type === 'YAPE' ? 'Yape' : type === 'PLIN' ? 'Plin' : '', currency: 'PEN', accountNumber: '', cci: '', holder: company?.name || '', isActive: true,
@@ -48,13 +54,13 @@ export function BankAccountsPage() {
       accountNumber: wallet === wasWallet ? account.accountNumber : '', cci: '', currency: wallet ? 'PEN' : account.currency,
     });
   };
-  const reload = async () => { const result = await refetch(); const latest = result.data?.find((item: Company) => item.id === currentCompany.current); if (latest) load(latest); };
-  return <div className="mx-auto max-w-5xl space-y-6">
-    <div><h1 className="flex items-center gap-2 text-2xl font-bold text-gray-800"><Landmark size={25} /> Cuentas y billeteras digitales</h1><p className="mt-2 text-sm text-gray-500">Añade cuentas bancarias, Yape o Plin para cada empresa. Las cuentas activas aparecerán en sus cotizaciones y notas de venta.</p></div>
+  const reload = async () => { if (dirty && !confirmDiscardChanges('volver a cargar')) return; const result = await refetch(); const latest = result.data?.find((item: Company) => item.id === currentCompany.current); if (latest) load(latest); };
+  return <div className="space-y-6">
+    <PageHeader title="Cuentas y billeteras" subtitle="Añade cuentas bancarias, Yape o Plin para cada empresa. Las cuentas activas aparecerán en sus cotizaciones y notas de venta." icon={Landmark} />
     {isError ? <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800">No se pudieron cargar las empresas. <button className="font-semibold underline" onClick={() => refetch()}>Volver a intentar</button></div> : <>
-    <div className="rounded-xl border bg-white p-4"><label className="text-sm font-semibold text-gray-700">Empresa emisora<select aria-label="Empresa emisora" className={field} value={companyId} disabled={isLoading || save.isPending} onChange={event => setCompanyId(event.target.value)}><option value="">{isLoading ? 'Cargando empresas…' : 'Selecciona una empresa'}</option>{companies.map(item => <option key={item.id} value={item.id}>{item.name} · RUC {item.ruc}{item.isActive ? '' : ' · Inactiva'}</option>)}</select></label></div>
+    <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-card"><label className="text-sm font-semibold text-gray-700">Empresa emisora<select aria-label="Empresa emisora" className={field} value={companyId} disabled={isLoading || save.isPending} onChange={event => changeCompany(event.target.value)}><option value="">{isLoading ? 'Cargando empresas…' : 'Selecciona una empresa'}</option>{companies.map(item => <option key={item.id} value={item.id}>{item.name} · RUC {item.ruc}{item.isActive ? '' : ' · Inactiva'}</option>)}</select></label></div>
     {company && loadedId === company.id && <form onSubmit={event => { event.preventDefault(); setError(''); save.mutate({ id: company.id, values: accounts, expectedRevision: revision }); }} className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold text-gray-800">Cuentas de {company.name}</h2><div className="flex flex-wrap gap-2"><button type="button" disabled={accounts.length >= 20 || save.isPending} onClick={() => add('BANK')} className="inline-flex items-center gap-2 rounded-lg border border-primary-300 px-3 py-2 text-sm font-semibold text-primary-700 disabled:opacity-50"><Plus size={17} /> Agregar cuenta</button><button type="button" disabled={accounts.length >= 20 || save.isPending} onClick={() => add('YAPE')} className="inline-flex items-center gap-2 rounded-lg border border-primary-300 px-3 py-2 text-sm font-semibold text-primary-700 disabled:opacity-50"><Smartphone size={17} /> Agregar billetera</button></div></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold text-gray-800">Cuentas de {company.name}</h2><div className="flex flex-wrap gap-2"><Button variant="secondary" icon={Plus} disabled={accounts.length >= 20 || save.isPending} onClick={() => add('BANK')}>Agregar cuenta</Button><Button variant="secondary" icon={Smartphone} disabled={accounts.length >= 20 || save.isPending} onClick={() => add('YAPE')}>Agregar billetera</Button></div></div>
       {!accounts.length && <div className="rounded-xl border border-dashed bg-white p-8 text-center text-sm text-gray-500">Esta empresa todavía no tiene cuentas ni billeteras configuradas.</div>}
       {accounts.map((account, index) => {
         const wallet = account.type === 'YAPE' || account.type === 'PLIN';
@@ -71,7 +77,7 @@ export function BankAccountsPage() {
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><label className="inline-flex items-center gap-2 text-sm text-gray-600"><input type="checkbox" checked={account.isActive} onChange={event => edit(index, { isActive: event.target.checked })} /> Mostrar en cotizaciones y notas de venta</label><button type="button" aria-label={`Eliminar ${wallet ? 'billetera' : 'cuenta bancaria'} ${index + 1}`} className="inline-flex items-center gap-1.5 text-sm text-red-600" onClick={() => setAccounts(previous => previous.filter((_, position) => position !== index))}><Trash2 size={15} /> Eliminar</button></div>
       </fieldset>; })}
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-      <div className="flex flex-wrap justify-end gap-3"><button type="button" disabled={save.isPending || isFetching} onClick={reload} className="inline-flex items-center gap-2 rounded-lg border bg-white px-4 py-2 text-sm font-semibold disabled:opacity-50"><RefreshCw size={16} /> Volver a cargar</button><button type="submit" disabled={!dirty || save.isPending || isFetching} className="inline-flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"><Save size={16} /> {save.isPending ? 'Guardando…' : 'Guardar cuentas'}</button></div>
+      <div className="flex flex-wrap justify-end gap-3">{dirty && <span className="mr-auto self-center text-sm font-medium text-amber-700">Cambios sin guardar</span>}<Button variant="secondary" icon={RefreshCw} disabled={save.isPending || isFetching} onClick={reload}>Volver a cargar</Button><Button type="submit" icon={Save} disabled={!dirty || isFetching} loading={save.isPending} loadingText="Guardando…">Guardar cuentas</Button></div>
     </form>}
     </>}
   </div>;

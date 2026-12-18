@@ -5,24 +5,42 @@ import { useAPAlerts } from '../../modules/accounts-payable/hooks/useAccountsPay
 import { usePriceFloorAlerts } from '../../modules/products/hooks/useProducts';
 import {
   Package, ShoppingCart, TrendingUp, TrendingDown, Users, Building2, Layers, ArrowLeftRight,
-  LogOut, Menu, X, Wallet, CreditCard, BarChart3, FolderTree, Shield,
+  LogOut, X, Wallet, CreditCard, BarChart3, FolderTree, Shield,
   ClipboardList, FileText, Bell, AlertTriangle, Clock, ScanLine, Ruler, ScrollText, Receipt, LayoutGrid,
-  PackageSearch, Landmark, Truck,
+  PackageSearch, Landmark, Truck, GitBranch,
 } from 'lucide-react';
 import type { AccountPayable } from '../types';
 import { BranchSelector } from './BranchSelector';
 import { BrandLogo } from './BrandLogo';
-import { accessRole, canAccessView, isAccountingReadOnly, roleHome } from '../utils/accessPolicy';
+import { ConfirmDialog } from './ConfirmDialog';
+import { accessRole, canAccessView, effectiveHome, isAccountingReadOnly, roleLabel } from '../utils/accessPolicy';
+import { useDialogBehavior } from '../hooks/useDialogBehavior';
+import { unsavedChangesMessages } from '../hooks/useUnsavedChanges';
 
 type NavItem = { path: string; label: string; icon: any; roles?: string[] };
 type NavSection = { label: string; items: NavItem[] };
 
-const BOTTOM_NAV = [
-  { path: '/dashboard', label: 'Inicio', icon: BarChart3 },
-  { path: '/cash-register', label: 'Caja', icon: Wallet },
-  { path: '/pos', label: 'POS', icon: ScanLine },
-  { path: '/accounts-payable', label: 'Por Pagar', icon: FileText },
-];
+/** Mobile bottom bar per effective role. Its height is 4rem + the safe area: fixed page bars sit on top of it. */
+const BOTTOM_NAV: Record<string, NavItem[]> = {
+  DEFAULT: [
+    { path: '/dashboard', label: 'Inicio', icon: BarChart3 },
+    { path: '/cash-register', label: 'Caja', icon: Wallet },
+    { path: '/pos', label: 'POS', icon: ScanLine },
+    { path: '/accounts-payable', label: 'Por Pagar', icon: FileText },
+  ],
+  VENDEDOR: [
+    { path: '/cash-register', label: 'Caja', icon: Wallet },
+    { path: '/sales', label: 'Ventas', icon: ShoppingCart },
+    { path: '/pos', label: 'POS', icon: ScanLine },
+    { path: '/clients', label: 'Clientes', icon: Users },
+  ],
+  ALMACENERO: [
+    { path: '/stock', label: 'Stock', icon: ArrowLeftRight },
+    { path: '/kardex', label: 'Kardex', icon: ClipboardList },
+    { path: '/products', label: 'Productos', icon: Package },
+    { path: '/stock-requests', label: 'Traslados', icon: PackageSearch },
+  ],
+};
 
 const navSections: NavSection[] = [
   {
@@ -59,15 +77,16 @@ const navSections: NavSection[] = [
       { path: '/clients', label: 'Clientes', icon: Users },
       { path: '/categories', label: 'Categorías', icon: FolderTree },
       { path: '/units', label: 'Unidades de Medida', icon: Ruler },
-      { path: '/companies', label: 'Empresas', icon: Building2 },
       { path: '/price-tiers', label: 'Rangos de Precio', icon: Layers, roles: ['ADMIN'] },
     ],
   },
   {
     label: 'CONFIGURACIÓN',
     items: [
-      { path: '/settings/bank-accounts', label: 'Cuentas y billeteras', icon: Landmark, roles: ['ADMIN'] },
       { path: '/admin', label: 'Panel Administrativo', icon: LayoutGrid, roles: ['ADMIN'] },
+      { path: '/companies', label: 'Empresas', icon: Building2, roles: ['ADMIN'] },
+      { path: '/branches', label: 'Sucursales', icon: GitBranch, roles: ['ADMIN'] },
+      { path: '/settings/bank-accounts', label: 'Cuentas y billeteras', icon: Landmark, roles: ['ADMIN'] },
       { path: '/users', label: 'Usuarios', icon: Shield, roles: ['ADMIN'] },
     ],
   },
@@ -77,23 +96,21 @@ export function Layout() {
   const { user, logout, branches, selectedBranch, selectBranch } = useAuth();
   const readOnly = isAccountingReadOnly(user, selectedBranch?.id);
   const viewRole = accessRole(user, selectedBranch?.id);
-  const isSeller = user?.role === 'VENDEDOR';
-  const home = roleHome(user?.role);
-  const bottomNav = isSeller ? [
-    { path: '/cash-register', label: 'Caja', icon: Wallet },
-    { path: '/sales', label: 'Ventas', icon: ShoppingCart },
-    { path: '/pos', label: 'POS', icon: ScanLine },
-    { path: '/clients', label: 'Clientes', icon: Users },
-  ] : BOTTOM_NAV;
+  const home = effectiveHome(user, selectedBranch?.id);
+  const bottomNav = (BOTTOM_NAV[viewRole || ''] || BOTTOM_NAV.DEFAULT).filter(item => canAccessView(viewRole, item.path, user));
   const location = useLocation();
   const navigate = useNavigate();
-  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [logoutOpen, setLogoutOpen] = useState(false);
   const bellRef = useRef<HTMLDivElement>(null);
+  const bellButtonRef = useRef<HTMLButtonElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
 
-  const { data: apAlerts } = useAPAlerts(3, !isSeller);
-  const { data: priceFloorData } = usePriceFloorAlerts(!isSeller);
+  // Alerts point to payables and products: only profiles that can open those screens see the bell.
+  const showAlerts = canAccessView(viewRole, '/accounts-payable', user);
+  const { data: apAlerts } = useAPAlerts(3, showAlerts);
+  const { data: priceFloorData } = usePriceFloorAlerts(showAlerts);
 
   type PriceFloorItem = { id: string; name: string; minSalePrice: number; lowestPrice: number };
   const priceFloorItems: PriceFloorItem[] = priceFloorData?.products ?? [];
@@ -148,14 +165,30 @@ export function Layout() {
   };
 
   useEffect(() => {
+    if (!bellOpen) return;
     const handleClick = (e: MouseEvent) => {
       if (bellRef.current && !bellRef.current.contains(e.target as Node)) setBellOpen(false);
     };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      setBellOpen(false);
+      bellButtonRef.current?.focus();
+    };
     document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, []);
+    document.addEventListener('keydown', handleKey);
+    return () => { document.removeEventListener('mousedown', handleClick); document.removeEventListener('keydown', handleKey); };
+  }, [bellOpen]);
 
-  useEffect(() => { setMoreOpen(false); setSidebarOpen(false); }, [location.pathname]);
+  useEffect(() => { setMoreOpen(false); setBellOpen(false); }, [location.pathname]);
+
+  useDialogBehavior(moreOpen, sheetRef, { onEscape: () => setMoreOpen(false), focusFirstField: false });
+
+  const requestLogout = () => { setMoreOpen(false); setLogoutOpen(true); };
+  // The dialog itself lists any unsaved work (useUnsavedChanges), so confirming it is the explicit discard.
+  const confirmLogout = () => {
+    setLogoutOpen(false);
+    logout();
+  };
 
   const userInitials = (user?.fullName || user?.username || 'U')
     .split(' ')
@@ -164,74 +197,79 @@ export function Layout() {
     .join('')
     .toUpperCase();
 
+  const visibleSections = navSections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => canAccessView(viewRole, item.path, user) && (!item.roles || item.roles.includes(user?.role || ''))),
+    }))
+    .filter((section) => section.items.length > 0);
+  const isActivePath = (path: string) => location.pathname === path || location.pathname.startsWith(path + '/');
+  const bottomPaths = new Set(bottomNav.map((item) => item.path));
+  const remainingSections = visibleSections
+    .map((section) => ({ ...section, items: section.items.filter((item) => !bottomPaths.has(item.path)) }))
+    .filter((section) => section.items.length > 0);
+  // The sheet skips what the bottom bar already shows, unless that would leave it empty.
+  const sheetSections = remainingSections.length > 0 ? remainingSections : visibleSections;
+  const unsavedNotes = logoutOpen ? unsavedChangesMessages() : [];
+
   return (
     <div className="min-h-screen flex bg-surface">
-      <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-gray-200 flex flex-col transform transition-transform duration-200 ease-in-out lg:translate-x-0 lg:sticky lg:top-0 lg:h-screen lg:inset-auto ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
-      >
-        <div className="flex items-center justify-between h-16 px-5 border-b border-gray-100">
-          <Link to={home} aria-label="Agromax — Inicio" onClick={() => setSidebarOpen(false)}>
+      {/* Desktop sidebar. Phones and tablets navigate with the bottom bar and the "Más" sheet. */}
+      <aside className="hidden lg:flex sticky top-0 h-screen w-64 flex-shrink-0 flex-col border-r border-gray-200 bg-white">
+        <div className="flex items-center h-16 px-5 border-b border-gray-100">
+          <Link to={home} aria-label="Agromax — Inicio">
             <BrandLogo variant="compact" decorative className="h-11 w-auto max-w-[180px]" />
           </Link>
-          <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-gray-500">
-            <X size={20} />
-          </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto scrollbar-thin px-3 py-4 space-y-5">
-          {navSections.map((section) => {
-            const visibleItems = section.items.filter(
-              (item) => canAccessView(viewRole, item.path, user) && (!item.roles || item.roles.includes(user?.role || '')),
-            );
-            if (visibleItems.length === 0) return null;
-            return (
-              <div key={section.label}>
-                <div className="px-3 mb-2 text-[11px] font-semibold tracking-wider text-gray-400">
-                  {section.label}
-                </div>
-                <div className="space-y-0.5">
-                  {visibleItems.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = location.pathname === item.path || location.pathname.startsWith(item.path + '/');
-                    return (
-                      <Link
-                        key={item.path}
-                        to={item.path}
-                        onClick={() => setSidebarOpen(false)}
-                        className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                          isActive
-                            ? 'bg-primary-600 text-white shadow-sm'
-                            : 'text-gray-600 hover:bg-gray-100'
-                        }`}
-                      >
-                        <Icon size={18} />
-                        {item.label}
-                      </Link>
-                    );
-                  })}
-                </div>
+        <nav aria-label="Navegación principal" className="flex-1 overflow-y-auto scrollbar-thin px-3 py-4 space-y-5">
+          {visibleSections.map((section) => (
+            <div key={section.label}>
+              <div className="px-3 mb-2 text-[11px] font-semibold tracking-wider text-gray-400">
+                {section.label}
               </div>
-            );
-          })}
+              <div className="space-y-0.5">
+                {section.items.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = isActivePath(item.path);
+                  return (
+                    <Link
+                      key={item.path}
+                      to={item.path}
+                      aria-current={isActive ? 'page' : undefined}
+                      className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                        isActive
+                          ? 'bg-primary-600 text-white shadow-sm'
+                          : 'text-gray-600 hover:bg-gray-100'
+                      }`}
+                    >
+                      <Icon size={18} aria-hidden="true" />
+                      {item.label}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </nav>
 
         <div className="border-t border-gray-100 p-3">
           <div className="flex items-center gap-3 px-2 py-2">
-            <div className="w-9 h-9 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-semibold text-sm">
+            <div className="w-9 h-9 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-semibold text-sm" aria-hidden="true">
               {userInitials}
             </div>
             <div className="flex-1 min-w-0">
               <div className="text-sm font-medium text-gray-800 truncate">
                 {user?.fullName || user?.username}
               </div>
-              <div className="text-xs text-gray-500 truncate">{user?.role === 'CONTABILIDAD' ? 'Contabilidad' : user?.role}</div>
+              <div className="text-xs text-gray-500 truncate">{roleLabel(user?.role)}</div>
             </div>
             <button
-              onClick={logout}
+              type="button"
+              onClick={requestLogout}
               title="Cerrar sesión"
-              className="text-gray-400 hover:text-red-500 transition-colors"
+              aria-label="Cerrar sesión"
+              className="rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-600 transition-colors"
             >
               <LogOut size={18} />
             </button>
@@ -239,42 +277,35 @@ export function Layout() {
         </div>
       </aside>
 
-      {sidebarOpen && (
-        <div
-          className="fixed inset-0 bg-black/50 z-40 lg:hidden"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
-
       <div className="flex-1 flex flex-col min-h-screen min-w-0">
-        <header className="h-16 bg-primary-600 flex items-center justify-between gap-3 px-4 lg:px-6">
-          <div className="flex items-center gap-3">
-            <button onClick={() => setSidebarOpen(true)} className="hidden">
-              <Menu size={20} />
-            </button>
-            <Link to={home} className="lg:hidden flex items-center gap-2" aria-label="Agromax — Inicio">
-              <BrandLogo variant="icon" decorative className="h-9 w-9 rounded-lg" />
-              <span className="hidden min-[390px]:inline text-sm font-bold text-white">Agromax</span>
-            </Link>
-          </div>
+        <header className="box-content h-16 pt-[env(safe-area-inset-top)] bg-primary-600 flex items-center justify-between gap-3 px-4 lg:px-6">
+          <Link to={home} className="lg:hidden flex shrink-0 items-center gap-2" aria-label="Agromax — Inicio">
+            <BrandLogo variant="icon" decorative className="h-9 w-9 rounded-lg" />
+            <span className="hidden sm:inline text-sm font-bold text-white">Agromax</span>
+          </Link>
 
           <div className="flex min-w-0 flex-1 justify-end items-center gap-2 sm:gap-3">
             <BranchSelector branches={branches} selectedBranch={selectedBranch} onSelect={selectBranch} />
 
-            {!isSeller && <div className="relative shrink-0" ref={bellRef}>
+            {showAlerts && <div className="relative shrink-0" ref={bellRef}>
               <button
+                ref={bellButtonRef}
+                type="button"
                 onClick={() => setBellOpen(!bellOpen)}
-                className="relative w-10 h-10 flex items-center justify-center rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-white transition-colors"
+                aria-label={alertCount > 0 ? `Notificaciones: ${alertCount} pendientes` : 'Notificaciones'}
+                aria-haspopup="true"
+                aria-expanded={bellOpen}
+                className="relative w-10 h-10 flex items-center justify-center rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
               >
-                <Bell size={18} />
+                <Bell size={18} aria-hidden="true" />
                 {alertCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 bg-red-500 text-white text-[10px] font-bold rounded-full w-4 h-4 flex items-center justify-center shadow">
+                  <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 bg-red-500 text-white text-[10px] font-bold rounded-full w-4 h-4 flex items-center justify-center shadow">
                     {alertCount > 9 ? '9+' : alertCount}
                   </span>
                 )}
               </button>
               {bellOpen && (
-                <div className="absolute right-0 top-full mt-2 w-80 bg-white rounded-xl shadow-card-hover border border-gray-100 z-50 overflow-hidden">
+                <div role="region" aria-label="Notificaciones" className="absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] bg-white rounded-xl shadow-card-hover border border-gray-100 z-50 overflow-hidden">
                   <div className="px-4 py-3 bg-gray-50 border-b flex items-center justify-between">
                     <span className="text-sm font-semibold text-gray-700">Notificaciones</span>
                     {alertCount > 0 && (
@@ -296,17 +327,19 @@ export function Layout() {
                           <span className="text-[10px] font-bold tracking-wider text-orange-600">PRECIO MÍNIMO ALCANZADO</span>
                         </div>
                         {priceFloorItems.map((item) => (
-                          <div key={item.id}
-                            className="px-4 py-3 border-b border-gray-100 cursor-pointer bg-orange-50/60 hover:bg-orange-100 transition-colors"
+                          <button
+                            key={item.id}
+                            type="button"
+                            className="block w-full text-left px-4 py-3 border-b border-gray-100 bg-orange-50/60 hover:bg-orange-100 transition-colors"
                             onClick={() => { setBellOpen(false); navigate('/products'); }}>
-                            <div className="flex items-center justify-between gap-2">
+                            <span className="flex items-center justify-between gap-2">
                               <span className="text-sm font-semibold text-orange-800 truncate">{item.name}</span>
                               <TrendingDown size={13} className="text-orange-500 flex-shrink-0" />
-                            </div>
-                            <div className="text-xs text-orange-600 mt-0.5">
+                            </span>
+                            <span className="block text-xs text-orange-600 mt-0.5">
                               Precio S/ {item.lowestPrice.toFixed(2)} · Mínimo S/ {item.minSalePrice.toFixed(2)}
-                            </div>
-                          </div>
+                            </span>
+                          </button>
                         ))}
                       </>
                     )}
@@ -317,9 +350,10 @@ export function Layout() {
                       </div>
                     )}
                     {dayAlertGroups.map((group) => (
-                      <div
+                      <button
                         key={group.dateStr}
-                        className={`px-4 py-3 border-b border-gray-100 cursor-pointer transition-colors ${
+                        type="button"
+                        className={`block w-full text-left px-4 py-3 border-b border-gray-100 transition-colors ${
                           group.isOverdue
                             ? 'bg-red-50/60 hover:bg-red-100'
                             : 'bg-amber-50/60 hover:bg-amber-100'
@@ -329,31 +363,31 @@ export function Layout() {
                           navigate(`/accounts-payable?date=${group.dateStr}`);
                         }}
                       >
-                        <div className="flex items-center justify-between">
+                        <span className="flex items-center justify-between">
                           <span className={`text-sm font-semibold ${group.isOverdue ? 'text-red-700' : 'text-amber-700'}`}>
                             {formatAlertDate(group.dateStr)}
                           </span>
                           <span className={`text-sm font-bold ${group.isOverdue ? 'text-red-600' : 'text-amber-600'}`}>
                             S/ {group.total.toFixed(2)}
                           </span>
-                        </div>
-                        <div className={`text-xs mt-0.5 flex items-center gap-1 ${group.isOverdue ? 'text-red-500' : 'text-amber-600'}`}>
+                        </span>
+                        <span className={`text-xs mt-0.5 flex items-center gap-1 ${group.isOverdue ? 'text-red-500' : 'text-amber-600'}`}>
                           {group.isOverdue ? <AlertTriangle size={10} /> : <Clock size={10} />}
                           {group.count} pago{group.count > 1 ? 's' : ''} pendiente{group.count > 1 ? 's' : ''}
-                        </div>
-                      </div>
+                        </span>
+                      </button>
                     ))}
                   </div>
                   {alertCount > 0 && (
                     <div className="px-4 py-2 bg-gray-50 border-t flex flex-col gap-1">
                       {priceFloorItems.length > 0 && (
-                        <button onClick={() => { setBellOpen(false); navigate('/products'); }}
+                        <button type="button" onClick={() => { setBellOpen(false); navigate('/products'); }}
                           className="text-xs text-orange-600 hover:text-orange-800 font-medium w-full text-center">
                           Ver productos en precio mínimo
                         </button>
                       )}
                       {dayAlertGroups.length > 0 && (
-                        <button onClick={() => { setBellOpen(false); navigate('/accounts-payable'); }}
+                        <button type="button" onClick={() => { setBellOpen(false); navigate('/accounts-payable'); }}
                           className="text-xs text-primary-600 hover:text-primary-800 font-medium w-full text-center">
                           Ver calendario de pagos
                         </button>
@@ -366,32 +400,34 @@ export function Layout() {
           </div>
         </header>
 
-        <main className="flex-1 p-4 pb-24 lg:p-8 overflow-auto min-w-0">
+        <main className="flex-1 p-4 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:p-8 overflow-auto min-w-0">
           {readOnly && <div className="mb-4 rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-900">Contabilidad · Solo consulta y descarga</div>}
           <Outlet />
         </main>
 
-        {/* Mobile Bottom Navigation Bar */}
-        <nav className="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-gray-200 lg:hidden">
+        {/* Mobile bottom navigation: h-16 + safe area. Page action bars use bottom-[calc(4rem+env(safe-area-inset-bottom))]. */}
+        <nav aria-label="Navegación inferior" className="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-gray-200 pb-[env(safe-area-inset-bottom)] lg:hidden">
           <div className="flex items-stretch h-16">
-            {bottomNav.filter(item => canAccessView(viewRole, item.path, user)).map(({ path, label, icon: Icon }) => {
+            {bottomNav.map(({ path, label, icon: Icon }) => {
               const isActive = path === '/dashboard'
                 ? location.pathname === path || location.pathname === '/'
-                : location.pathname === path || location.pathname.startsWith(path + '/');
+                : isActivePath(path);
 
               if (path === '/pos') {
                 return (
                   <div key={path} className="flex-1 relative flex items-center justify-center">
                     <Link
                       to={path}
-                      className={`absolute -top-5 flex flex-col items-center justify-center w-14 h-14 rounded-full transition-all duration-200 active:scale-95 ${
+                      aria-label="POS"
+                      aria-current={isActive ? 'page' : undefined}
+                      className={`absolute -top-5 flex flex-col items-center justify-center w-14 h-14 rounded-full ring-4 ring-white transition-all duration-200 active:scale-95 ${
                         isActive
                           ? 'bg-primary-700 shadow-[0_4px_18px_rgba(22,163,74,0.55)]'
                           : 'bg-primary-600 shadow-[0_4px_18px_rgba(8,136,61,0.35)]'
                       }`}
                     >
-                      <Icon size={22} strokeWidth={2} className="text-white" />
-                      <span className="text-[9px] font-bold text-white mt-0.5 tracking-wide">POS</span>
+                      <Icon size={22} strokeWidth={2} className="text-white" aria-hidden="true" />
+                      <span className="text-[9px] font-bold text-white mt-0.5 tracking-wide" aria-hidden="true">POS</span>
                     </Link>
                   </div>
                 );
@@ -401,105 +437,125 @@ export function Layout() {
                 <Link
                   key={path}
                   to={path}
+                  aria-current={isActive ? 'page' : undefined}
                   className={`relative flex-1 flex flex-col items-center justify-center gap-0.5 pt-1 transition-colors ${
-                    isActive ? 'text-primary-600' : 'text-gray-400'
+                    isActive ? 'text-primary-600' : 'text-gray-500'
                   }`}
                 >
                   {isActive && (
                     <span className="absolute top-0 inset-x-3 h-0.5 bg-primary-600 rounded-b-full" />
                   )}
                   <div className={`p-1.5 rounded-xl transition-colors ${isActive ? 'bg-primary-50' : ''}`}>
-                    <Icon size={20} strokeWidth={isActive ? 2.5 : 1.8} />
+                    <Icon size={20} strokeWidth={isActive ? 2.5 : 1.8} aria-hidden="true" />
                   </div>
                   <span className="text-[10px] font-medium leading-none">{label}</span>
                 </Link>
               );
             })}
             <button
+              type="button"
               onClick={() => setMoreOpen(true)}
+              aria-haspopup="dialog"
+              aria-expanded={moreOpen}
               className={`flex-1 flex flex-col items-center justify-center gap-0.5 pt-1 transition-colors ${
-                moreOpen ? 'text-primary-600' : 'text-gray-400'
+                moreOpen ? 'text-primary-600' : 'text-gray-500'
               }`}
             >
               <div className={`p-1.5 rounded-xl transition-colors ${moreOpen ? 'bg-primary-50' : ''}`}>
-                <LayoutGrid size={20} strokeWidth={1.8} />
+                <LayoutGrid size={20} strokeWidth={1.8} aria-hidden="true" />
               </div>
               <span className="text-[10px] font-medium leading-none">Más</span>
             </button>
           </div>
         </nav>
 
-        {/* More — Bottom Sheet */}
+        {/* More — Bottom Sheet. Hidden (invisible) while closed so it never receives focus. */}
         <div
-          className={`fixed inset-0 bg-black/50 z-50 lg:hidden transition-opacity duration-300 ${
-            moreOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          aria-hidden="true"
+          className={`fixed inset-0 bg-black/50 z-50 lg:hidden transition-[opacity,visibility] duration-300 ${
+            moreOpen ? 'visible opacity-100' : 'invisible opacity-0 pointer-events-none'
           }`}
           onClick={() => setMoreOpen(false)}
         />
         <div
-          className={`fixed bottom-0 inset-x-0 z-50 bg-white rounded-t-2xl max-h-[78vh] flex flex-col lg:hidden transition-transform duration-300 ease-out ${
-            moreOpen ? 'translate-y-0' : 'translate-y-full'
+          ref={sheetRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menú"
+          tabIndex={-1}
+          className={`fixed bottom-0 inset-x-0 z-50 bg-white rounded-t-2xl bottom-sheet flex flex-col lg:hidden focus:outline-none duration-300 ease-out ${
+            // Visible at once when opening (so it can take focus); hidden only after the slide-out ends.
+            moreOpen ? 'visible translate-y-0 transition-transform' : 'invisible translate-y-full transition-[transform,visibility]'
           }`}
         >
           <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-gray-100">
             <span className="text-base font-bold text-gray-800">Menú</span>
-            <button onClick={() => setMoreOpen(false)} className="text-gray-400 hover:text-gray-600 p-1">
+            <button type="button" onClick={() => setMoreOpen(false)} aria-label="Cerrar menú" className="text-gray-500 hover:text-gray-700 p-1 rounded-lg">
               <X size={20} />
             </button>
           </div>
-          <div className="overflow-y-auto flex-1 px-4 py-3 space-y-4">
-            {navSections.map((section) => {
-              const visibleItems = section.items.filter(
-                (item) => canAccessView(viewRole, item.path, user) && (!item.roles || item.roles.includes(user?.role || '')),
-              );
-              if (visibleItems.length === 0) return null;
-              return (
-                <div key={section.label}>
-                  <div className="mb-2 text-[10px] font-bold tracking-widest text-gray-400">
-                    {section.label}
-                  </div>
-                  <div className="grid grid-cols-4 gap-2">
-                    {visibleItems.map((item) => {
-                      const Icon = item.icon;
-                      const isActive = location.pathname === item.path || location.pathname.startsWith(item.path + '/');
-                      return (
-                        <Link
-                          key={item.path}
-                          to={item.path}
-                          onClick={() => setMoreOpen(false)}
-                          className={`flex flex-col items-center gap-1.5 py-3 px-1 rounded-xl transition-colors text-center ${
-                            isActive
-                              ? 'bg-primary-50 text-primary-700'
-                              : 'bg-gray-50 text-gray-600 hover:bg-gray-100'
-                          }`}
-                        >
-                          <Icon size={20} strokeWidth={isActive ? 2.5 : 1.8} />
-                          <span className="text-[10px] font-medium leading-tight">{item.label}</span>
-                        </Link>
-                      );
-                    })}
-                  </div>
+          <div className="overflow-y-auto overscroll-contain flex-1 px-4 py-3 space-y-4">
+            {sheetSections.map((section) => (
+              <div key={section.label}>
+                <div className="mb-2 text-[10px] font-bold tracking-widest text-gray-400">
+                  {section.label}
                 </div>
-              );
-            })}
+                <div className="grid grid-cols-4 gap-2">
+                  {section.items.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = isActivePath(item.path);
+                    return (
+                      <Link
+                        key={item.path}
+                        to={item.path}
+                        aria-current={isActive ? 'page' : undefined}
+                        onClick={() => setMoreOpen(false)}
+                        className={`flex flex-col items-center gap-1.5 py-3 px-1 rounded-xl transition-colors text-center ${
+                          isActive
+                            ? 'bg-primary-50 text-primary-700'
+                            : 'bg-gray-50 text-gray-600 hover:bg-gray-100'
+                        }`}
+                      >
+                        <Icon size={20} strokeWidth={isActive ? 2.5 : 1.8} aria-hidden="true" />
+                        <span className="text-[10px] font-medium leading-tight">{item.label}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
-          <div className="border-t border-gray-100 px-5 py-3 flex items-center gap-3">
-            <div className="w-9 h-9 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-semibold text-sm flex-shrink-0">
+          <div className="border-t border-gray-100 px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-3">
+            <div className="w-9 h-9 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-semibold text-sm flex-shrink-0" aria-hidden="true">
               {userInitials}
             </div>
             <div className="flex-1 min-w-0">
               <div className="text-sm font-medium text-gray-800 truncate">{user?.fullName || user?.username}</div>
-              <div className="text-xs text-gray-500">{user?.role === 'CONTABILIDAD' ? 'Contabilidad' : user?.role}</div>
+              <div className="text-xs text-gray-500">{roleLabel(user?.role)}</div>
             </div>
             <button
-              onClick={logout}
-              className="text-gray-400 hover:text-red-500 transition-colors p-2"
-              title="Cerrar sesión"
+              type="button"
+              onClick={requestLogout}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-600 hover:border-red-200 hover:bg-red-50 hover:text-red-600 transition-colors"
             >
-              <LogOut size={18} />
+              <LogOut size={15} aria-hidden="true" /> Salir
             </button>
           </div>
         </div>
+
+        <ConfirmDialog
+          isOpen={logoutOpen}
+          title="¿Cerrar sesión?"
+          message={(
+            <>
+              <p>Tendrás que ingresar tu usuario y contraseña para volver a entrar.</p>
+              {unsavedNotes.length > 0 && <p className="mt-2 font-medium text-amber-800">{unsavedNotes.join(' ')}</p>}
+            </>
+          )}
+          confirmLabel="Cerrar sesión"
+          onConfirm={confirmLogout}
+          onCancel={() => setLogoutOpen(false)}
+        />
       </div>
     </div>
   );

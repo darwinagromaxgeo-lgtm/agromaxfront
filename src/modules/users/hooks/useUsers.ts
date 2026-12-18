@@ -28,8 +28,8 @@ export function useUpdateUser() {
 export function useChangePassword() {
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: any }) => userService.changePassword(id, data),
-    onSuccess: () => { toast.success('Contrasena actualizada'); },
-    onError: (err: any) => toast.error(err.response?.data?.message || 'Error al cambiar contrasena'),
+    onSuccess: () => { toast.success('Contraseña actualizada'); },
+    onError: (err: any) => toast.error(userError(err, 'No se pudo cambiar la contraseña')),
   });
 }
 
@@ -37,7 +37,7 @@ export function useToggleUserStatus() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: userService.toggleStatus,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['users'] }); toast.success('Estado actualizado'); },
-    onError: (err: any) => toast.error(err.response?.data?.message || 'Error al cambiar estado'),
+    onSuccess: (user: any) => { qc.invalidateQueries({ queryKey: ['users'] }); toast.success(user?.isActive === false ? 'Usuario desactivado' : user?.isActive ? 'Usuario activado' : 'Estado actualizado'); },
+    onError: (err: any) => toast.error(userError(err, 'No se pudo cambiar el estado del usuario')),
   });
 }

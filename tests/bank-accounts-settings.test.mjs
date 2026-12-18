@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire, Module } from 'node:module';
 import React from 'react';
@@ -8,6 +9,14 @@ import TestRenderer, { act } from 'react-test-renderer';
 import ts from 'typescript';
 const require=createRequire(import.meta.url),{QueryClient,QueryClientProvider}=require('@tanstack/react-query');
 const text=node=>typeof node==='string'?node:(node?.children||[]).map(text).join('');
+// Shared components, hooks and utilities used by the page are compiled from source as well.
+const sharedCache=new Map();
+function loadShared(filename){
+ if(sharedCache.has(filename))return sharedCache.get(filename).exports;
+ const loaded=new Module(filename);loaded.filename=filename;loaded.paths=Module._nodeModulePaths(path.dirname(filename));sharedCache.set(filename,loaded);const original=loaded.require.bind(loaded);
+ loaded.require=specifier=>{if(specifier.startsWith('.')){const dependency=[path.resolve(path.dirname(filename),specifier)+'.ts',path.resolve(path.dirname(filename),specifier)+'.tsx'].find(existsSync);if(dependency)return loadShared(dependency);}return original(specifier);};
+ loaded._compile(ts.transpileModule(readFileSync(filename,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,filename);return loaded.exports;
+}
 test('administrator saves bank accounts for the selected company, retains leading zeroes and reloads safely after conflicts',async t=>{
  const companies=[{id:'company1',name:'Empresa uno',ruc:'20600000001',isActive:true,bankAccountsRevision:2,bankAccounts:[]},{id:'company2',name:'Empresa dos',ruc:'20600000002',isActive:true,bankAccountsRevision:0,bankAccounts:[]}];
  let fail=false;const writes=[];
@@ -16,6 +25,7 @@ test('administrator saves bank accounts for the selected company, retains leadin
   if(specifier==='react-hot-toast')return {success(){}};
   if(specifier==='../../companies/hooks/useCompanies')return {useCompanies:()=>({data:companies,refetch:async()=>({data:companies})})};
   if(specifier==='../../companies/services/companyService')return {companyService:{saveBankAccounts:async(id,accounts,expectedRevision)=>{writes.push({id,accounts,expectedRevision});if(fail)throw {response:{data:{message:'Otro administrador actualizó las cuentas'}}};return {...companies.find(c=>c.id===id),bankAccounts:accounts,bankAccountsRevision:expectedRevision+1};}}};
+  if(specifier.startsWith('.')){const dependency=[path.resolve(path.dirname(filename),specifier)+'.ts',path.resolve(path.dirname(filename),specifier)+'.tsx'].find(existsSync);if(dependency)return loadShared(dependency);}
   return original(specifier);
  };
  loaded._compile(ts.transpileModule(readFileSync(filename,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,filename);

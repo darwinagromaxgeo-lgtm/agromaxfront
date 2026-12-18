@@ -6,6 +6,57 @@ body {
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
 }
 
+@layer base {
+  /* Native selects render grey in Chromium; keep every form control on the same white surface. */
+  select {
+    background-color: #fff;
+  }
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: theme('colors.primary.600');
+  }
+  :where(a, button, summary, [tabindex]):focus-visible {
+    outline: 2px solid theme('colors.primary.500');
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* Shared Modal: bottom sheet / full screen on phones, centered card from `sm`. */
+  .modal-panel {
+    max-height: 92vh;
+    max-height: calc(100dvh - env(safe-area-inset-top) - 0.5rem);
+    border-radius: 1.25rem 1.25rem 0 0;
+  }
+  .modal-panel.modal-fullscreen {
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+    padding-top: env(safe-area-inset-top);
+  }
+  .modal-footer {
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+  .bottom-sheet {
+    max-height: 85vh;
+    max-height: 85dvh;
+  }
+  @media (min-width: 640px) {
+    .modal-panel,
+    .modal-panel.modal-fullscreen {
+      height: auto;
+      max-height: 90vh;
+      max-height: 90dvh;
+      border-radius: 1.25rem;
+      padding-top: 0;
+    }
+    .modal-footer {
+      padding-bottom: 1rem;
+    }
+  }
+}
+
 .scrollbar-thin {
   scrollbar-width: thin;
   scrollbar-color: rgba(156, 163, 175, 0.5) transparent;

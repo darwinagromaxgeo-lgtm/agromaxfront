@@ -31,6 +31,23 @@ export function BranchSelector({ branches, selectedBranch, onSelect }: BranchSel
 
   if (branches.length === 0) return null;
 
+  if (branches.length === 1 && selectedBranch?.id === branches[0].id) {
+    return (
+      <div
+        className="flex h-12 min-w-0 max-w-[calc(100vw-6rem)] items-center gap-2.5 rounded-xl border border-white/15 bg-white/10 px-2.5 text-white sm:max-w-xs"
+        aria-label={`Sucursal: ${selectedBranch.code} · ${selectedBranch.name}`}
+      >
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10">
+          <Building2 size={18} aria-hidden="true" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[9px] font-medium uppercase tracking-wider text-white/75">Sucursal · {selectedBranch.code}</span>
+          <span className="block truncate text-sm font-semibold leading-5">{selectedBranch.name}</span>
+        </span>
+      </div>
+    );
+  }
+
   const open = () => {
     const selectedIndex = branches.findIndex((branch) => branch.id === selectedBranch?.id);
     setFocusedIndex(Math.max(0, selectedIndex));

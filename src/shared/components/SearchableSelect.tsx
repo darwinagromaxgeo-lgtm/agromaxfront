@@ -115,6 +115,7 @@ export function SearchableSelect({ options, value, onChange, placeholder = 'Busc
           value={isOpen ? search : selectedLabel}
           onChange={(e) => { setSearch(e.target.value); setIsOpen(true); if (!e.target.value) onChange(''); }}
           onFocus={handleFocus}
+          onKeyDown={(e) => { if (e.key === 'Escape' && isOpen) { e.preventDefault(); e.stopPropagation(); setIsOpen(false); } }}
           placeholder={placeholder}
           className={`w-full px-2 py-1.5 border rounded text-sm bg-white pr-7 ${className}`}
           required={required}

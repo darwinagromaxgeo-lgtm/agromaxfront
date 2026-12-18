@@ -1,5 +1,5 @@
 import { Link, Navigate } from 'react-router-dom';
-import { Building2, Layers, Package, Ruler, ScrollText, Shield, ShoppingCart, Users, BarChart3, ArrowRight, GitBranch, Landmark } from 'lucide-react';
+import { Building2, Layers, Package, Ruler, ScrollText, Shield, ShoppingCart, Users, BarChart3, ArrowRight, GitBranch, Landmark, LayoutDashboard } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { useCompanies } from '../../companies/hooks/useCompanies';
@@ -10,6 +10,11 @@ import { useUnits } from '../../units/hooks/useUnits';
 import { usePriceTiers } from '../../price-tiers/hooks/usePriceTiers';
 import { useSales } from '../../sales/hooks/useSales';
 import type { Company, PaginatedResponse, User } from '../../../shared/types';
+import { PageHeader } from '../../../shared/components/PageHeader';
+import { Badge } from '../../../shared/components/Badge';
+import { roleLabel } from '../../../shared/utils/accessPolicy';
+
+const STAFF_ROLES = ['ADMIN', 'VENDEDOR', 'CONTABILIDAD', 'ALMACENERO'] as const;
 
 type QuickLink = { to: string; label: string; description: string; icon: LucideIcon };
 
@@ -25,7 +30,14 @@ export function AdminPage() {
 
 function AdminDashboard({ user }: { user: User }) {
   const { data: companiesData } = useCompanies();
-  const { data: usersData } = useUsers({ limit: 500 });
+  // Counts come from the paginated totals: no need to download every account.
+  const { data: activeUsersData } = useUsers({ page: 1, limit: 1, isActive: 'true' });
+  const roleQueries = [
+    useUsers({ page: 1, limit: 1, isActive: 'true', role: STAFF_ROLES[0] }),
+    useUsers({ page: 1, limit: 1, isActive: 'true', role: STAFF_ROLES[1] }),
+    useUsers({ page: 1, limit: 1, isActive: 'true', role: STAFF_ROLES[2] }),
+    useUsers({ page: 1, limit: 1, isActive: 'true', role: STAFF_ROLES[3] }),
+  ];
   const { data: productsData } = useProducts({ limit: 1 });
   const { data: categoriesData } = useCategories();
   const { data: unitsData } = useUnits();
@@ -33,8 +45,7 @@ function AdminDashboard({ user }: { user: User }) {
   const { data: salesData } = useSales({ limit: 1 });
 
   const companies: Company[] = Array.isArray(companiesData) ? companiesData : [];
-  const users = (usersData as PaginatedResponse<User> | undefined)?.data ?? [];
-  const activeUsers = users.filter((listedUser) => listedUser.isActive !== false);
+  const activeUsersTotal = (activeUsersData as PaginatedResponse<User> | undefined)?.total ?? 0;
   const activeCompanies = companies.filter((company) => company.isActive);
   const productsTotal = productsData?.total ?? 0;
   const salesTotal = salesData?.total ?? 0;
@@ -43,10 +54,9 @@ function AdminDashboard({ user }: { user: User }) {
   const unitsTotal = Array.isArray(unitsData) ? unitsData.length : 0;
   const tiersTotal = Array.isArray(tiersData) ? tiersData.length : 0;
 
-  const roleCounts = users.reduce((acc: Record<string, number>, listedUser) => {
-    acc[listedUser.role] = (acc[listedUser.role] || 0) + 1;
-    return acc;
-  }, {});
+  const roleCounts = STAFF_ROLES
+    .map((role, index) => ({ role, count: (roleQueries[index].data as PaginatedResponse<User> | undefined)?.total ?? 0 }))
+    .filter((item) => item.count > 0);
 
   const quickLinks: QuickLink[] = [
     { to: '/settings/bank-accounts', label: 'Cuentas y billeteras', description: 'Bancos, Yape y Plin para recibir pagos', icon: Landmark },
@@ -63,20 +73,15 @@ function AdminDashboard({ user }: { user: User }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-800">Panel Administrativo</h1>
-          <p className="text-sm text-gray-500 mt-1">Control general de usuarios, catálogo y entidades fiscales.</p>
-        </div>
-        <div className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-primary-50 text-primary-700 border border-primary-100 text-sm font-medium">
-          <Shield size={16} />
-          {user?.fullName || user?.username}
-        </div>
-      </div>
+      <PageHeader
+        title="Panel Administrativo"
+        subtitle="Control general de usuarios, catálogo y entidades fiscales."
+        icon={LayoutDashboard}
+      />
 
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         <StatCard label="Empresas / RUC activos" value={activeCompanies.length} icon={Building2} />
-        <StatCard label="Usuarios activos" value={activeUsers.length} icon={Users} />
+        <StatCard label="Usuarios activos" value={activeUsersTotal} icon={Users} />
         <StatCard label="Productos" value={productsTotal} icon={Package} />
         <StatCard label="Ventas" value={salesTotal} subtitle={`S/ ${salesAmount.toFixed(2)}`} icon={ShoppingCart} />
       </div>
@@ -85,7 +90,7 @@ function AdminDashboard({ user }: { user: User }) {
         <StatCard label="Categorías" value={categoriesTotal} />
         <StatCard label="Unidades" value={unitsTotal} />
         <StatCard label="Rangos" value={tiersTotal} />
-        <StatCard label="Roles" value={Object.keys(roleCounts).length} subtitle={Object.entries(roleCounts).map(([role, count]) => `${role} ${count}`).join(' · ')} />
+        <StatCard label="Roles en uso" value={roleCounts.length} subtitle={roleCounts.map(({ role, count }) => `${roleLabel(role)} ${count}`).join(' · ')} />
       </div>
 
       <section className="grid lg:grid-cols-2 gap-4">
@@ -107,9 +112,7 @@ function AdminDashboard({ user }: { user: User }) {
                   <div className="text-xs text-gray-500 font-mono">{company.ruc}</div>
                   {company.address && <div className="text-xs text-gray-400 mt-1 truncate">{company.address}</div>}
                 </div>
-                <span className={`shrink-0 px-2 py-1 rounded-full text-[10px] font-semibold ${company.isActive ? 'bg-primary-100 text-primary-800' : 'bg-red-100 text-red-800'}`}>
-                  {company.isActive ? 'Activa' : 'Inactiva'}
-                </span>
+                <Badge tone={company.isActive ? 'success' : 'danger'} className="shrink-0">{company.isActive ? 'Activa' : 'Inactiva'}</Badge>
               </div>
             ))}
           </div>

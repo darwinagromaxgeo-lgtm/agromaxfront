@@ -5,7 +5,7 @@ import { ProtectedRoute } from '../../modules/auth/components/ProtectedRoute';
 import { Layout } from '../../shared/components/Layout';
 import { AppLoading } from '../../shared/components/AppLoading';
 import { useAuth } from '../providers/AuthProvider';
-import { roleHome } from '../../shared/utils/accessPolicy';
+import { effectiveHome } from '../../shared/utils/accessPolicy';
 
 const ProductsPage = lazy(() => import('../../modules/products/pages/ProductsPage').then(m => ({ default: m.ProductsPage })));
 const PurchasesPage = lazy(() => import('../../modules/purchases/pages/PurchasesPage').then(m => ({ default: m.PurchasesPage })));
@@ -44,8 +44,8 @@ const BankAccountsPage = lazy(() => import('../../modules/settings/pages/BankAcc
 const Loading = AppLoading;
 
 function RoleHome() {
-  const { user } = useAuth();
-  return <Navigate to={roleHome(user?.role)} replace />;
+  const { user, selectedBranch } = useAuth();
+  return <Navigate to={effectiveHome(user, selectedBranch?.id)} replace />;
 }
 
 export function AppRoutes() {
