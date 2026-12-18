@@ -12,7 +12,7 @@ import { SearchableSelect } from '../../../shared/components/SearchableSelect';
 import {
   Package, ArrowRightLeft, AlertTriangle, Trash2, Plus, ClipboardList, Mic,
   ChevronDown, ChevronUp, Search, CalendarClock, Boxes,
-  FileSpreadsheet, Download, Upload, SlidersHorizontal, Truck, X,
+  FileSpreadsheet, Download, Upload, SlidersHorizontal, Truck, X, MoreHorizontal,
 } from 'lucide-react';
 import type { Stock, Company, Product, StockAdjustment, ProductLot } from '../../../shared/types';
 import { useAuth } from '../../../app/providers/AuthProvider';
@@ -31,6 +31,7 @@ export function StockPage() {
   const [showTransfer, setShowTransfer] = useState(false);
   const [showAdjustment, setShowAdjustment] = useState(false);
   const [showCount, setShowCount] = useState(false);
+  const [showMoreActions, setShowMoreActions] = useState(false);
   const [countVoiceMode, setCountVoiceMode] = useState(false);
   const [adjPage, setAdjPage] = useState(1);
   const [showLowStockDetail, setShowLowStockDetail] = useState(false);
@@ -82,6 +83,8 @@ export function StockPage() {
   );
   const products = productsData?.data || [];
   const allProducts: Product[] = allProductsData?.data || [];
+  // Catálogo completo para buscar productos (la lista paginada solo trae los primeros 200).
+  const catalogProducts: Product[] = allProducts.length > 0 ? allProducts : products;
 
   const stockRecords: Stock[] = data?.data || [];
   const stockMap = new Map(stockRecords.map((s: Stock) => [s.productId, s]));
@@ -221,7 +224,7 @@ export function StockPage() {
   const handleTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
     for (const it of transferForm.items) {
-      const product = products.find((p: Product) => p.id === it.productId);
+      const product = catalogProducts.find((p: Product) => p.id === it.productId);
       if (product?.tracksLot) {
         const sum = (it.lotAllocations || []).reduce((s, a) => s + a.quantity, 0);
         if (Math.abs(sum - it.quantity) > 0.0001) {
@@ -234,7 +237,7 @@ export function StockPage() {
     const payload = {
       ...transferForm,
       items: transferForm.items.map(it => {
-        const product = products.find((p: Product) => p.id === it.productId);
+        const product = catalogProducts.find((p: Product) => p.id === it.productId);
         return product?.tracksLot && it.lotAllocations?.length
           ? { productId: it.productId, quantity: it.quantity, lotAllocations: it.lotAllocations }
           : { productId: it.productId, quantity: it.quantity };
@@ -343,25 +346,50 @@ export function StockPage() {
             Inventario de <span className="font-medium text-gray-700">{selectedBranch?.name || 'la sucursal activa'}</span>
           </p>
         </div>
-        <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 lg:mx-0 lg:px-0 scrollbar-hide">
-          <WriteAccess><button
-            onClick={() => { setImportCompanyId(companyId); setImportRows([]); setShowImportModal(true); }}
-            className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 text-sm font-medium transition-colors shadow-sm whitespace-nowrap flex-shrink-0">
-            <FileSpreadsheet size={15} /> Importar
-          </button></WriteAccess>
-          {activeTab === 'inventory' && (
-            <>
-              <WriteAccess><button disabled={!catalog.isSuccess} onClick={() => { setCountVoiceMode(false); setShowCount(true); }} className="flex items-center gap-1.5 px-3 py-2 bg-orange-500 text-white rounded-lg hover:bg-orange-600 text-sm font-medium transition-colors shadow-sm whitespace-nowrap flex-shrink-0">
-                <ClipboardList size={15} /> Conteo de stock
-              </button></WriteAccess>
-              <WriteAccess><button disabled={!catalog.isSuccess} onClick={() => { setCountVoiceMode(true); setShowCount(true); }} className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-40"><Mic size={15} />Inventariar por voz</button></WriteAccess>
-              <WriteAccess><button onClick={openTransfer} className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-medium transition-colors shadow-sm whitespace-nowrap flex-shrink-0">
-                <ArrowRightLeft size={15} /> Transferir entre empresas
-              </button></WriteAccess>
-              {user?.role === 'ADMIN' && <WriteAccess><Link to="/stock-requests?tab=direct" className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary-600 px-3 py-2 text-sm font-medium text-white hover:bg-primary-700"><ArrowRightLeft size={15} />Entre sucursales</Link></WriteAccess>}
-            </>
-          )}
-        </div>
+        <WriteAccess>
+          <div className="flex flex-wrap items-center gap-2">
+            {activeTab === 'inventory' && (
+              <>
+                <button disabled={!catalog.isSuccess} onClick={() => { setCountVoiceMode(false); setShowCount(true); }} className="flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-3 min-h-[40px] bg-primary-600 text-white rounded-lg hover:bg-primary-700 text-sm font-semibold transition-colors shadow-sm whitespace-nowrap disabled:opacity-40">
+                  <ClipboardList size={15} /> Conteo de stock
+                </button>
+                <button disabled={!catalog.isSuccess} onClick={() => { setCountVoiceMode(true); setShowCount(true); }} className="flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-3 min-h-[40px] bg-white border border-primary-200 text-primary-700 rounded-lg hover:bg-primary-50 text-sm font-medium whitespace-nowrap disabled:opacity-40">
+                  <Mic size={15} /> Inventariar por voz
+                </button>
+              </>
+            )}
+            <div className="relative">
+              <button type="button" onClick={() => setShowMoreActions(v => !v)} aria-haspopup="menu" aria-expanded={showMoreActions}
+                className="flex items-center justify-center gap-1.5 px-3 min-h-[40px] bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 text-sm font-medium whitespace-nowrap">
+                <MoreHorizontal size={16} /> <span>Más acciones</span>
+              </button>
+              {showMoreActions && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={() => setShowMoreActions(false)} aria-hidden="true" />
+                  <div role="menu" onKeyDown={e => { if (e.key === 'Escape') setShowMoreActions(false); }}
+                    className="absolute right-0 top-full mt-1 z-40 w-60 bg-white border border-gray-200 rounded-xl shadow-lg py-1">
+                    <button role="menuitem" type="button" onClick={() => { setShowMoreActions(false); setImportCompanyId(companyId); setImportRows([]); setShowImportModal(true); }}
+                      className="w-full flex items-center gap-2 px-4 py-3 text-sm text-gray-700 hover:bg-gray-50 text-left">
+                      <FileSpreadsheet size={15} className="text-emerald-600" /> Importar stock desde Excel
+                    </button>
+                    {activeTab === 'inventory' && (
+                      <button role="menuitem" type="button" onClick={() => { setShowMoreActions(false); openTransfer(); }}
+                        className="w-full flex items-center gap-2 px-4 py-3 text-sm text-gray-700 hover:bg-gray-50 text-left">
+                        <ArrowRightLeft size={15} className="text-blue-600" /> Transferir entre empresas
+                      </button>
+                    )}
+                    {user?.role === 'ADMIN' && (
+                      <Link role="menuitem" to="/stock-requests?tab=direct" onClick={() => setShowMoreActions(false)}
+                        className="w-full flex items-center gap-2 px-4 py-3 text-sm text-gray-700 hover:bg-gray-50">
+                        <ArrowRightLeft size={15} className="text-primary-600" /> Transferir entre sucursales
+                      </Link>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </WriteAccess>
       </div>
 
       {catalog.isError && <p role="alert" className="mb-3 text-sm text-red-700">No se pudo cargar el catálogo completo para el conteo. <button type="button" onClick={() => catalog.refetch()} className="font-semibold underline">Volver a cargar</button></p>}
@@ -413,8 +441,8 @@ export function StockPage() {
       <div className="flex gap-1 mb-4 border-b border-gray-200 overflow-x-auto -mx-4 px-4 lg:mx-0 lg:px-0 scrollbar-hide">
         {tabs.map(tab => { const Icon = tab.icon; return (
           <button key={tab.id} onClick={() => { setActiveTab(tab.id); setPage(1); setAdjPage(1); }}
-            className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px whitespace-nowrap flex-shrink-0 ${activeTab === tab.id ? 'border-primary-600 text-primary-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}`}>
-            <Icon size={15} />{tab.label}
+            className={`flex items-center gap-1.5 px-2.5 sm:px-4 py-3 sm:py-2.5 text-[13px] sm:text-sm font-medium border-b-2 transition-colors -mb-px whitespace-nowrap flex-shrink-0 ${activeTab === tab.id ? 'border-primary-600 text-primary-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}`}>
+            <Icon size={15} className="hidden sm:block" />{tab.label}
           </button>
         ); })}
       </div>
@@ -906,7 +934,7 @@ export function StockPage() {
             <div className="flex items-center justify-between mb-2"><label className="text-sm font-medium text-gray-700">Productos</label><button type="button" onClick={addTransferItem} className="text-sm text-primary-600 hover:text-primary-800">+ Agregar</button></div>
             <div className="space-y-2">
               {transferForm.items.map((item, idx) => {
-                const product = products.find((p: Product) => p.id === item.productId);
+                const product = catalogProducts.find((p: Product) => p.id === item.productId);
                 const hasLots = product?.tracksLot;
                 const sourceLots = hasLots ? transferSourceLots(item.productId) : [];
                 const allocSum = (item.lotAllocations || []).reduce((s, a) => s + a.quantity, 0);
@@ -915,7 +943,7 @@ export function StockPage() {
                   <div key={idx} className="bg-gray-50 rounded-lg p-3">
                     <div className="flex gap-2 items-center">
                       <div className="flex-1">
-                        <SearchableSelect options={products.map((p: Product) => ({ value: p.id, label: p.name }))} value={item.productId}
+                        <SearchableSelect options={catalogProducts.filter((p: Product) => p.isActive !== false).map((p: Product) => ({ value: p.id, label: p.name }))} value={item.productId}
                           onChange={(v) => { updateTransferItem(idx, 'productId', v); updateTransferItem(idx, 'lotAllocations', []); }} placeholder="Buscar producto..." required />
                       </div>
                       <input type="number" placeholder="Cantidad" min="0.01" step="0.01" value={item.quantity || ''}

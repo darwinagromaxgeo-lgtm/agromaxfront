@@ -15,14 +15,14 @@ import type { Purchase, Company, AccountPayable, Supplier } from '../../../share
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 const receptionCfg: Record<string, { label: string; cls: string }> = {
-  PENDING:  { label: 'Pendiente', cls: 'bg-yellow-100 text-yellow-800' },
-  PARTIAL:  { label: 'Parcial',   cls: 'bg-blue-100 text-blue-800' },
-  RECEIVED: { label: 'Completo',  cls: 'bg-green-100 text-green-800' },
+  PENDING:  { label: 'Por recibir',      cls: 'bg-orange-100 text-orange-800' },
+  PARTIAL:  { label: 'Recibido parcial', cls: 'bg-blue-100 text-blue-800' },
+  RECEIVED: { label: 'Recibido',         cls: 'bg-green-100 text-green-800' },
 };
 
 const paymentStatusCfg: Record<string, { label: string; cls: string }> = {
-  PENDING:      { label: 'Pendiente',   cls: 'bg-yellow-100 text-yellow-800' },
-  PARTIAL:      { label: 'Parcial',     cls: 'bg-blue-100 text-blue-800' },
+  PENDING:      { label: 'Por pagar',   cls: 'bg-yellow-100 text-yellow-800' },
+  PARTIAL:      { label: 'Pago parcial', cls: 'bg-blue-100 text-blue-800' },
   PAID:         { label: 'Pagado',      cls: 'bg-green-100 text-green-800' },
   CONSOLIDATED: { label: 'Consolidado', cls: 'bg-purple-100 text-purple-800' },
   CONTADO:      { label: 'Contado',     cls: 'bg-green-100 text-green-700' },
@@ -62,15 +62,34 @@ function getDocRef(p: Purchase): string {
   return '—';
 }
 
+const normalizeDoc = (value: string) => value.toUpperCase().replace(/[\s-]+/g, '');
+
+function matchesDocument(p: Purchase, term: string): boolean {
+  const needle = normalizeDoc(term);
+  if (!needle) return false;
+  const doc = normalizeDoc(`${p.documentSeries || ''}${p.documentNumber || ''}`);
+  // También permite buscar sin ceros a la izquierda (F001-123 ≈ F001-00000123)
+  const docNoZeros = normalizeDoc(`${p.documentSeries || ''}${(p.documentNumber || '').replace(/^0+/, '')}`);
+  return doc.includes(needle) || docNoZeros.includes(needle);
+}
+
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export function PurchasesPage() {
   const navigate = useNavigate();
   const [companyFilter, setCompanyFilter] = useState('');
   const [supplierSearch, setSupplierSearch] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const hasDateFilter = !!(dateFrom || dateTo);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [guidesPurchaseId, setGuidesPurchaseId] = useState<string | null>(null);
-  const { data, isLoading } = usePurchases({ limit: 500, companyId: companyFilter || undefined });
+  const { data, isLoading } = usePurchases({
+    limit: 500,
+    companyId: companyFilter || undefined,
+    startDate: dateFrom || undefined,
+    endDate: dateTo || undefined,
+  });
   const { data: apData } = useAccountsPayable({ limit: 500 });
   const { data: companies } = useCompanies();
   const { data: suppliersData } = useSuppliers({ limit: 500 });
@@ -130,8 +149,13 @@ export function PurchasesPage() {
   }, [allPurchases, groups, apByPurchaseId]);
 
   const filteredGroups = useMemo(() => {
-    const base = supplierSearch.trim()
-      ? groups.filter(g => g.supplier.toLowerCase().includes(supplierSearch.toLowerCase()) || g.ruc?.includes(supplierSearch))
+    const term = supplierSearch.trim();
+    const base = term
+      ? groups.flatMap(g => {
+          if (g.supplier.toLowerCase().includes(term.toLowerCase()) || g.ruc?.includes(term)) return [g];
+          const byDoc = g.purchases.filter(p => matchesDocument(p, term));
+          return byDoc.length ? [{ ...g, purchases: byDoc }] : [];
+        })
       : groups;
     return base.map(g => ({
       ...g,
@@ -166,7 +190,7 @@ export function PurchasesPage() {
         </h1>
         <div className="flex items-center gap-2">
           <WriteAccess><Link to="/purchases/new?historical=true"
-            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm font-medium transition-colors">
+            className="flex items-center gap-2 px-4 py-2 border border-gray-300 bg-white text-gray-700 rounded-lg hover:bg-gray-50 text-sm font-medium transition-colors">
             <Archive size={16} /> Factura Antigua
           </Link></WriteAccess>
           <WriteAccess><Link to="/purchases/new"
@@ -189,7 +213,11 @@ export function PurchasesPage() {
                 <DollarSign size={12} /> {globalTotals.totalComprasUsd.toFixed(2)} USD
               </div>
             )}
-            <div className="text-xs text-gray-400 mt-1">{allPurchases.length} compras · {groups.length} proveedores</div>
+            <div className="text-xs text-gray-400 mt-1">
+              {allPurchases.length} compra{allPurchases.length !== 1 ? 's' : ''} · {groups.length} proveedor{groups.length !== 1 ? 'es' : ''}
+              {hasDateFilter && ' · en el rango elegido'}
+              {(data?.total ?? 0) > allPurchases.length && ` · mostrando ${allPurchases.length} de ${data?.total}`}
+            </div>
           </div>
 
           <div className="bg-white rounded-xl border border-red-100 shadow-sm px-5 py-4">
@@ -203,7 +231,7 @@ export function PurchasesPage() {
               </div>
             )}
             <div className="text-xs text-gray-400 mt-1">
-              {groups.filter(g => g.totalDebt > 0 || g.totalDebtUsd > 0).length} proveedores con deuda
+              {(() => { const n = groups.filter(g => g.totalDebt > 0 || g.totalDebtUsd > 0).length; return `${n} proveedor${n !== 1 ? 'es' : ''} con deuda`; })()}
             </div>
           </div>
 
@@ -223,27 +251,45 @@ export function PurchasesPage() {
 
       {/* Filters */}
       <div className="flex flex-col gap-2 mb-5">
-        <div className="flex gap-2">
-          <div className="relative flex-1">
+        <div className="grid grid-cols-2 gap-2 lg:flex lg:items-end">
+          <div className="relative col-span-2 lg:flex-1 min-w-0">
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input value={supplierSearch} onChange={e => setSupplierSearch(e.target.value)}
-              placeholder="Buscar proveedor o RUC..."
-              className="w-full pl-9 pr-3 py-2 border border-gray-200 rounded-lg text-sm outline-none focus:border-primary-400 transition-colors" />
+              aria-label="Buscar compras"
+              placeholder="Proveedor, RUC o N° de comprobante"
+              className="w-full pl-9 pr-3 py-2.5 border border-gray-200 rounded-lg text-sm outline-none focus:border-primary-400 transition-colors" />
           </div>
           <select value={companyFilter} onChange={e => setCompanyFilter(e.target.value)}
-            className="px-3 py-2 border border-gray-200 rounded-lg text-sm outline-none focus:border-primary-400 flex-shrink-0">
-            <option value="">Todas</option>
+            aria-label="Empresa"
+            className="col-span-2 lg:w-64 min-w-0 truncate px-3 py-2.5 border border-gray-200 rounded-lg text-sm outline-none focus:border-primary-400">
+            <option value="">Todas las empresas</option>
             {companyList.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
+          <label className="min-w-0 text-[11px] font-medium text-gray-500">
+            Emitida desde
+            <input type="date" value={dateFrom} max={dateTo || undefined} onChange={e => setDateFrom(e.target.value)}
+              className="mt-0.5 block w-full min-w-0 px-2.5 py-2 border border-gray-200 rounded-lg text-sm text-gray-700 outline-none focus:border-primary-400" />
+          </label>
+          <label className="min-w-0 text-[11px] font-medium text-gray-500">
+            Hasta
+            <input type="date" value={dateTo} min={dateFrom || undefined} onChange={e => setDateTo(e.target.value)}
+              className="mt-0.5 block w-full min-w-0 px-2.5 py-2 border border-gray-200 rounded-lg text-sm text-gray-700 outline-none focus:border-primary-400" />
+          </label>
+          {(hasDateFilter || supplierSearch || companyFilter) && (
+            <button type="button" onClick={() => { setDateFrom(''); setDateTo(''); setSupplierSearch(''); setCompanyFilter(''); }}
+              className="col-span-2 lg:col-span-1 px-3 py-2.5 text-sm text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 whitespace-nowrap">
+              Limpiar filtros
+            </button>
+          )}
         </div>
         {filteredGroups.length > 0 && (
           <div className="flex gap-2">
             <button onClick={() => setExpanded(new Set(filteredGroups.map(g => g.supplier)))}
-              className="flex-1 sm:flex-none px-3 py-1.5 text-xs text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors">
+              className="flex-1 sm:flex-none px-3 py-2 text-xs text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors">
               Expandir todo
             </button>
             <button onClick={() => setExpanded(new Set())}
-              className="flex-1 sm:flex-none px-3 py-1.5 text-xs text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors">
+              className="flex-1 sm:flex-none px-3 py-2 text-xs text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors">
               Colapsar todo
             </button>
           </div>
@@ -267,7 +313,7 @@ export function PurchasesPage() {
         <div className="text-center py-16 bg-white rounded-xl border border-dashed border-gray-200">
           <ShoppingCart size={40} className="mx-auto mb-2 text-gray-300" />
           <div className="text-sm text-gray-400">
-            {supplierSearch ? `Sin resultados para "${supplierSearch}"` : 'No hay compras registradas'}
+            {supplierSearch ? `Sin resultados para "${supplierSearch}"` : hasDateFilter ? 'No hay compras emitidas en ese rango de fechas' : 'No hay compras registradas'}
           </div>
         </div>
       )}
@@ -389,17 +435,15 @@ export function PurchasesPage() {
                           <div className="flex items-center justify-between gap-2" onClick={e => e.stopPropagation()}>
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${rec.cls}`}>{rec.label}</span>
                             <div className="flex gap-2">
-                              {ap?.status !== 'CONSOLIDATED' && (
-                                <button
-                                  onClick={() => navigate(`/purchases/${purchase.id}`)}
-                                  className="flex items-center gap-1 text-xs text-primary-600 font-medium px-2.5 py-1.5 bg-primary-50 rounded-lg hover:bg-primary-100 transition-colors">
-                                  <Eye size={12} /> Ver
-                                </button>
-                              )}
+                              <button
+                                onClick={() => navigate(`/purchases/${purchase.id}`)}
+                                className="flex items-center gap-1 text-xs text-primary-600 font-medium px-3 min-h-[40px] bg-primary-50 rounded-lg hover:bg-primary-100 transition-colors">
+                                <Eye size={14} /> Ver
+                              </button>
                               <button
                                 onClick={e => openGuidesModal(e, purchase)}
                                 title="Guías de remisión"
-                                className={`flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg transition-colors ${purchase.remisionGuia ? 'text-amber-700 bg-amber-50 hover:bg-amber-100' : 'text-gray-600 bg-gray-100 hover:bg-amber-50 hover:text-amber-700'}`}>
+                                className={`flex items-center gap-1 text-xs font-medium px-3 min-h-[40px] rounded-lg transition-colors ${purchase.remisionGuia ? 'text-amber-700 bg-amber-50 hover:bg-amber-100' : 'text-gray-600 bg-gray-100 hover:bg-amber-50 hover:text-amber-700'}`}>
                                 <Truck size={12} />
                                 {purchase.remisionGuia ? `G.R. ${purchase.remisionGuia.serie}-${purchase.remisionGuia.correlativo}` : 'Guías'}
                               </button>
@@ -431,7 +475,7 @@ export function PurchasesPage() {
                             className="hover:bg-primary-50 cursor-pointer transition-colors">
                             <td className="px-4 py-3">
                               <div className="flex items-center gap-2">
-                                <span className="font-mono text-xs font-semibold text-gray-700 bg-gray-100 px-1.5 py-0.5 rounded">{getDocRef(purchase)}</span>
+                                <span className="font-mono text-xs font-semibold text-gray-700 bg-gray-100 px-1.5 py-0.5 rounded whitespace-nowrap">{getDocRef(purchase)}</span>
                                 {purchase.documentType && <span className="text-[10px] text-gray-400 uppercase">{purchase.documentType}</span>}
                               </div>
                             </td>
@@ -445,7 +489,7 @@ export function PurchasesPage() {
                                 : `${purchase.items.length + (purchase.bonificationItems?.length ?? 0)} prod.`}
                             </td>
                             <td className="px-4 py-3">
-                              <div className="font-medium text-gray-800 text-xs">S/ {purchase.totalCost.toFixed(2)}</div>
+                              <div className="font-medium text-gray-800 text-xs whitespace-nowrap">S/ {purchase.totalCost.toFixed(2)}</div>
                               {purchase.totalCostUsd != null && <div className="text-xs font-semibold text-primary-600 flex items-center gap-0.5"><DollarSign size={10} /> {purchase.totalCostUsd.toFixed(2)} USD</div>}
                               {purchase.exchangeRate != null && purchase.totalCostUsd != null && <div className="text-[10px] text-gray-400">TC: {purchase.exchangeRate.toFixed(3)}</div>}
                             </td>

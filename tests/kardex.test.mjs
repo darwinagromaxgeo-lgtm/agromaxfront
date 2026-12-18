@@ -22,6 +22,7 @@ function loader(api) {
     mod.require = spec => {
       if (spec === 'react-router-dom') return { useNavigate: () => () => {}, useParams: () => ({ productId: demoledor.id }) };
       if (spec.endsWith('/shared/services/api')) return { api };
+      if (spec.endsWith('/app/providers/AuthProvider')) return { useAuth: () => ({ user: { role: 'ADMIN' }, selectedBranch: null }) };
       if (!spec.startsWith('.')) return require(spec);
       const target = path.resolve(path.dirname(file), spec);
       return load([target + '.ts', target + '.tsx'].find(existsSync));

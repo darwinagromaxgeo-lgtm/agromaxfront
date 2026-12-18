@@ -108,11 +108,11 @@ export function UnitsPage() {
                 </div>
               </div>
               <div className="flex gap-1 flex-shrink-0">
-                <button onClick={() => openEdit(unit)} className="p-2 text-blue-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors">
+                <button onClick={() => openEdit(unit)} aria-label={`Editar ${unit.name}`} className="p-3 text-blue-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors">
                   <Edit2 size={15} />
                 </button>
                 {unit.isActive && (
-                  <button onClick={() => setDeleteTarget(unit)} className="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
+                  <button onClick={() => setDeleteTarget(unit)} aria-label={`Desactivar ${unit.name}`} className="p-3 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
                     <Trash2 size={15} />
                   </button>
                 )}

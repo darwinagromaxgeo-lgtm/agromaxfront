@@ -62,7 +62,7 @@ export function PriceTiersPage() {
               </div>
               {tier.description && <p className="text-xs text-gray-400 mt-0.5 truncate">{tier.description}</p>}
             </div>
-            <button onClick={() => openEdit(tier)} className="p-2 text-blue-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors flex-shrink-0">
+            <button onClick={() => openEdit(tier)} aria-label={`Editar ${tier.name}`} className="p-3 text-blue-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors flex-shrink-0">
               <Edit2 size={15} />
             </button>
           </div>

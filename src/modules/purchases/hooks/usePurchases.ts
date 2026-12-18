@@ -32,7 +32,9 @@ export function useCreatePurchase() {
     },
     onError: (err: any) => {
       const msg = err.response?.data?.message;
-      const text = err.response?.status === 409 ? (Array.isArray(msg) ? msg[0] : msg) : Array.isArray(msg) ? 'Datos inválidos en el formulario. Verifica todos los campos e intenta de nuevo.' : (msg || 'Error al registrar la compra');
+      const text = Array.isArray(msg)
+        ? `Revisa el formulario: ${msg[0]}${msg.length > 1 ? ` (y ${msg.length - 1} más)` : ''}`
+        : (msg || 'Error al registrar la compra');
       toast.error(text);
     },
   });

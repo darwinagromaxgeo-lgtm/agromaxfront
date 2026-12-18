@@ -89,24 +89,31 @@ export function KardexPage() {
     setPage(1);
   };
 
+  // Con una sola empresa (o filtrando por una) la columna Empresa repite el mismo valor en cada fila.
+  const showCompanyColumn = !companyId && new Set(movements.map((m: StockMovement) => m.companyId)).size > 1;
+
   const columns = [
     {
-      key: 'date', header: 'Fecha', render: (item: StockMovement) =>
-        new Date(item.date).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+      key: 'date', header: 'Fecha', render: (item: StockMovement) => (
+        <div className="leading-tight">
+          <span className="block">{new Date(item.date).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })}</span>
+          <span className="block text-xs text-gray-400">{new Date(item.date).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}</span>
+        </div>
+      ),
     },
     {
       key: 'productId', header: 'Producto', render: (item: StockMovement) => (
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); navigate(`/kardex/product/${item.productId}`); }}
-          className="font-medium text-primary-700 hover:text-primary-900 hover:underline text-left"
-          title="Ver detalle del producto"
+          className="font-medium text-primary-700 hover:text-primary-900 hover:underline text-left max-w-[260px] truncate block"
+          title={item.productName || getProductName(item.productId)}
         >
           {item.productName || getProductName(item.productId)}
         </button>
       ),
     },
-    { key: 'companyId', header: 'Empresa', render: (item: StockMovement) => getCompanyName(item.companyId) },
+    ...(showCompanyColumn ? [{ key: 'companyId', header: 'Empresa', render: (item: StockMovement) => <span className="block max-w-[200px] truncate text-xs" title={getCompanyName(item.companyId)}>{getCompanyName(item.companyId)}</span> }] : []),
     {
       key: 'movementType', header: 'Tipo', render: (item: StockMovement) => {
         const info = MOVEMENT_LABELS[item.movementType] || { label: item.movementType, color: 'bg-gray-100 text-gray-800' };
@@ -114,26 +121,21 @@ export function KardexPage() {
       },
     },
     {
-      key: 'entrada', header: 'Entrada', render: (item: StockMovement) => {
+      key: 'quantity', header: 'Cantidad', render: (item: StockMovement) => {
         const info = MOVEMENT_LABELS[item.movementType];
-        return info?.isEntry ? (
-          <span className="text-primary-600 font-semibold flex items-center gap-1"><ArrowUpCircle size={14} /> +{item.quantity}</span>
-        ) : <span className="text-gray-300">-</span>;
+        return info?.isEntry
+          ? <span className="text-primary-600 font-semibold flex items-center gap-1"><ArrowUpCircle size={14} /> +{item.quantity}</span>
+          : <span className="text-red-600 font-semibold flex items-center gap-1"><ArrowDownCircle size={14} /> -{item.quantity}</span>;
       },
     },
     {
-      key: 'salida', header: 'Salida', render: (item: StockMovement) => {
-        const info = MOVEMENT_LABELS[item.movementType];
-        return !info?.isEntry ? (
-          <span className="text-red-600 font-semibold flex items-center gap-1"><ArrowDownCircle size={14} /> -{item.quantity}</span>
-        ) : <span className="text-gray-300">-</span>;
-      },
+      key: 'balance', header: 'Saldo', render: (item: StockMovement) => (
+        <span className="text-gray-500">{item.previousStock} → <span className="font-semibold text-gray-800">{item.newStock}</span></span>
+      ),
     },
-    { key: 'previousStock', header: 'Stock Ant.', render: (item: StockMovement) => <span className="text-gray-500">{item.previousStock}</span> },
-    { key: 'newStock', header: 'Stock Nuevo', render: (item: StockMovement) => <span className="font-semibold">{item.newStock}</span> },
     {
-      key: 'description', header: 'Descripcion', render: (item: StockMovement) =>
-        <span className="text-sm text-gray-600 max-w-[200px] truncate block" title={item.description}>{item.description}</span>,
+      key: 'description', header: 'Descripción', render: (item: StockMovement) =>
+        <span className="text-sm text-gray-600 max-w-[280px] truncate block" title={item.description}>{item.description}</span>,
     },
   ];
 
@@ -276,9 +278,11 @@ export function KardexPage() {
       </div>
 
       {/* ── Desktop table ── */}
-      <div className="hidden lg:block">
-        <DataTable columns={columns} data={movements} isLoading={isLoading} />
-      </div>
+      {(isLoading || movements.length > 0) && (
+        <div className="hidden lg:block">
+          <DataTable columns={columns} data={movements} isLoading={isLoading} />
+        </div>
+      )}
 
       <Pagination page={page} totalPages={Math.ceil(total / 25)} onPageChange={setPage} />
 
@@ -286,7 +290,7 @@ export function KardexPage() {
         <div className="hidden lg:block text-center py-8 text-gray-500">
           <ClipboardList size={48} className="mx-auto mb-3 text-gray-300" />
           <p>No hay movimientos registrados con los filtros seleccionados.</p>
-          <p className="text-sm mt-1">Los movimientos se registran automaticamente al crear compras, ventas, ajustes y transferencias.</p>
+          <p className="text-sm mt-1">Los movimientos se registran automáticamente al crear compras, ventas, ajustes y transferencias.</p>
         </div>
       )}
     </div>

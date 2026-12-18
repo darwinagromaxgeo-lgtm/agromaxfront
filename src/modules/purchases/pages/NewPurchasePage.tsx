@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useUnsavedChanges } from '../../../shared/hooks/useUnsavedChanges';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useCreatePurchase } from '../hooks/usePurchases';
 import { useCompanies } from '../../companies/hooks/useCompanies';
@@ -126,7 +127,11 @@ export function NewPurchasePage() {
   const sortedTiers = (Array.isArray(priceTiersData) ? priceTiersData : [])
     .filter((t: any) => t.isActive)
     .sort((a: any, b: any) => (a.priority || 0) - (b.priority || 0));
-  const tierLabel = (idx: number) => sortedTiers[idx]?.name ? `P. ${sortedTiers[idx].name}` : ['P. Mayorista', 'P. Minorista', 'P. Especial'][idx];
+  // El backend solo guarda un precio si existe la lista de precios activa en esa posición (prioridad).
+  // Mostramos tantas filas de precio como listas activas haya (máx. 3) para no pedir precios que se descartan.
+  const tierCount = priceTiersData ? Math.min(3, sortedTiers.length) : 1;
+  const tierLabel = (idx: number) => sortedTiers[idx]?.name ? `P. ${sortedTiers[idx].name}` : 'Precio de venta';
+  const visiblePrices = (i: PurchaseFormItem) => [i.precioVenta, i.precioMinorista, i.precioEspecial].slice(0, tierCount);
 
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
   const [currency, setCurrency] = useState<'PEN' | 'USD'>('PEN');
@@ -157,6 +162,8 @@ export function NewPurchasePage() {
 
   interface BonifItem { productId: string; quantity: number; lotNumber: string; expirationDate: string; }
   const [bonificationItems, setBonificationItems] = useState<BonifItem[]>([]);
+  const [submitted, setSubmitted] = useState(false);
+  useUnsavedChanges(!submitted && (!!form.supplier.trim() || !!form.documentNumber.trim() || form.items.some(item => !!item.productId) || bonificationItems.length > 0), 'La compra que estás registrando todavía no se guardó.');
   const addBonifItem = () => setBonificationItems(prev => [...prev, { productId: '', quantity: 0, lotNumber: '', expirationDate: '' }]);
   const removeBonifItem = (idx: number) => setBonificationItems(prev => prev.filter((_, i) => i !== idx));
   const updateBonifItem = (idx: number, field: string, value: any) => setBonificationItems(prev => {
@@ -232,6 +239,9 @@ export function NewPurchasePage() {
   };
 
   const handleCurrencyChange = (cur: 'PEN' | 'USD') => {
+    if (cur === currency) return;
+    const hasPrices = form.items.some(i => i.unitPriceSinIgv > 0);
+    if (hasPrices && !window.confirm(`Al cambiar a ${cur === 'USD' ? 'dólares' : 'soles'} se borrarán los precios unitarios ingresados. ¿Continuar?`)) return;
     setCurrency(cur);
     // Resetear precios del ítem al cambiar moneda para evitar valores incorrectos
     setForm(prev => ({
@@ -254,6 +264,13 @@ export function NewPurchasePage() {
   const creditTotal = currency === 'USD' ? totalSoles : (form.totalCostPen ?? 0);
 
   const itemsSubtotal = form.items.reduce((s, i) => s + (i.quantity * i.costoAdquisicion || 0), 0);
+  // Total facturado según los ítems (P.U. con IGV × cantidad, en la moneda de la factura; sin flete ni otros costos)
+  const itemsInvoiceTotal = Math.round(form.items.reduce((s, i) => s + (i.quantity * i.unitPriceConIgv || 0), 0) * 100) / 100;
+  const invoiceDifference = invoiceTotal != null && invoiceTotal > 0 && itemsInvoiceTotal > 0
+    ? Math.round((invoiceTotal - itemsInvoiceTotal) * 100) / 100
+    : 0;
+  const hasInvoiceDifference = Math.abs(invoiceDifference) > 0.1;
+  const invoiceSymbol = currency === 'USD' ? '$' : 'S/';
 
   const generateInstallments = () => {
     const { count } = installmentGen;
@@ -374,6 +391,29 @@ export function NewPurchasePage() {
       toast.error(isZeroTotal ? 'Agrega al menos un producto o una bonificación' : 'Agrega al menos un producto');
       return;
     }
+    const seenProducts = new Set<string>();
+    const duplicated = form.items.find(i => {
+      if (!i.productId) return false;
+      if (seenProducts.has(i.productId)) return true;
+      seenProducts.add(i.productId);
+      return false;
+    });
+    if (duplicated) {
+      const prod = products.find((p: Product) => p.id === duplicated.productId);
+      toast.error(`"${prod?.name || 'Producto'}" está en más de una fila. Usa una sola fila por producto (suma las cantidades).`);
+      return;
+    }
+    if (!isZeroTotal && paymentType === 'CREDITO' && form.paymentScheduleType === 'INSTALLMENTS') {
+      if (form.installments.length === 0) { toast.error('Agrega al menos una cuota o elige «Fecha única»'); return; }
+      if (form.installments.some(i => !(i.amount > 0) || !i.dueDate)) { toast.error('Cada cuota necesita un monto mayor a 0 y una fecha de vencimiento'); return; }
+      const instBase = currency === 'USD' ? (form.totalCostUsd ?? 0) : creditTotal;
+      const instTotal = form.installments.reduce((s, i) => s + (i.amount || 0), 0);
+      if (Math.abs(instTotal - instBase) > 0.01) {
+        const sym = currency === 'USD' ? '$' : 'S/';
+        toast.error(`La suma de las cuotas (${sym} ${instTotal.toFixed(2)}) debe ser igual al total (${sym} ${instBase.toFixed(2)})`);
+        return;
+      }
+    }
     const missingLot = form.items.find(i => {
       const p = products.find((pr: Product) => pr.id === i.productId);
       return p?.tracksLot && !i.lotNumber;
@@ -388,9 +428,7 @@ export function NewPurchasePage() {
     const belowCost = form.items.find(i => {
       if (i.costoAdquisicion <= 0) return false;
       const floor = Math.round(i.costoAdquisicion * (1 + i.minMarginPercent / 100) * 100) / 100;
-      return (i.precioVenta > 0 && i.precioVenta < floor) ||
-             (i.precioMinorista > 0 && i.precioMinorista < floor) ||
-             (i.precioEspecial > 0 && i.precioEspecial < floor);
+      return visiblePrices(i).some(price => price > 0 && price < floor);
     });
     if (belowCost) {
       const prod = products.find((p: Product) => p.id === belowCost.productId);
@@ -409,8 +447,8 @@ export function NewPurchasePage() {
         flete: i.flete || undefined,
         otrosCostos: i.otrosCostos || undefined,
         precioVenta: i.precioVenta || undefined,
-        precioMinorista: i.precioMinorista || undefined,
-        precioEspecial: i.precioEspecial || undefined,
+        precioMinorista: tierCount > 1 ? i.precioMinorista || undefined : undefined,
+        precioEspecial: tierCount > 2 ? i.precioEspecial || undefined : undefined,
         markupPercent: i.markupPercent || undefined,
         markupMinoristaPercent: i.markupMinoristaPercent,
         markupEspecialPercent: i.markupEspecialPercent,
@@ -457,13 +495,16 @@ export function NewPurchasePage() {
 
   const handleConfirmSubmit = async () => {
     if (!pendingPayload) return;
-    setShowConfirm(false);
-    await createPurchase.mutateAsync(pendingPayload);
-    navigate('/purchases');
+    try {
+      await createPurchase.mutateAsync(pendingPayload);
+      setSubmitted(true);
+      setShowConfirm(false);
+      navigate('/purchases');
+    } catch { /* el hook ya muestra el error; el formulario se conserva */ }
   };
 
   return (
-    <div className="pb-24">
+    <div className="pb-28 lg:pb-24">
       {/* Header */}
       <div className="flex items-center gap-3 mb-6">
         <Link to="/purchases" className="p-2 rounded-lg hover:bg-gray-100 text-gray-600" title="Volver">
@@ -506,11 +547,12 @@ export function NewPurchasePage() {
                 <label className="block text-xs font-medium text-gray-600 mb-1 flex items-center gap-1">
                   <Users size={12} /> Proveedor
                 </label>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap sm:flex-nowrap gap-2">
                   <input
+                    inputMode="numeric"
                     value={form.supplierRuc}
                     onChange={(e) => { const v = e.target.value.replace(/\D/g, '').slice(0, 11); setForm({ ...form, supplierRuc: v }); if (supplierLocked) clearSupplier(); }}
-                    className="w-36 px-3 py-2 border border-gray-200 rounded-lg text-sm"
+                    className="flex-1 min-w-0 sm:flex-none sm:w-36 px-3 py-2 border border-gray-200 rounded-lg text-sm"
                     placeholder="RUC (11 dígitos)"
                     maxLength={11}
                   />
@@ -526,7 +568,7 @@ export function NewPurchasePage() {
                   <input
                     value={form.supplier}
                     onChange={(e) => setForm({ ...form, supplier: e.target.value })}
-                    className={`flex-1 px-3 py-2 border rounded-lg text-sm ${supplierLocked ? 'bg-primary-50 border-primary-300' : 'border-gray-200'}`}
+                    className={`basis-full sm:basis-auto sm:flex-1 min-w-0 px-3 py-2 border rounded-lg text-sm ${supplierLocked ? 'bg-primary-50 border-primary-300' : 'border-gray-200'}`}
                     placeholder="Nombre del proveedor"
                     readOnly={supplierLocked}
                     required
@@ -699,6 +741,17 @@ export function NewPurchasePage() {
                   <span>Total en Soles (×{exchangeRate.toFixed(4)})</span>
                   <span className="font-semibold">S/ {totalSoles.toFixed(2)}</span>
                 </div>
+              )}
+              {itemsInvoiceTotal > 0 && (
+                <div className="flex items-center justify-between text-xs text-gray-500">
+                  <span>Productos según factura (P.U. con IGV × cant.)</span>
+                  <span>{invoiceSymbol} {itemsInvoiceTotal.toFixed(2)}</span>
+                </div>
+              )}
+              {hasInvoiceDifference && (
+                <p role="status" className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+                  Diferencia de {invoiceSymbol} {Math.abs(invoiceDifference).toFixed(2)} entre el monto total y los productos. Revisa cantidades y precios antes de registrar.
+                </p>
               )}
               <div className="flex items-center justify-between pt-1 border-t border-gray-200">
                 <span className="text-sm font-medium text-gray-700">Total</span>
@@ -953,8 +1006,8 @@ export function NewPurchasePage() {
                         {(() => {
                           const floorPrice = item.costoAdquisicion > 0 ? Math.round(item.costoAdquisicion * (1 + item.minMarginPercent / 100) * 100) / 100 : 0;
                           const bfVenta = floorPrice > 0 && item.precioVenta > 0 && item.precioVenta < floorPrice;
-                          const bfMinorista = floorPrice > 0 && item.precioMinorista > 0 && item.precioMinorista < floorPrice;
-                          const bfEspecial = floorPrice > 0 && item.precioEspecial > 0 && item.precioEspecial < floorPrice;
+                          const bfMinorista = tierCount > 1 && floorPrice > 0 && item.precioMinorista > 0 && item.precioMinorista < floorPrice;
+                          const bfEspecial = tierCount > 2 && floorPrice > 0 && item.precioEspecial > 0 && item.precioEspecial < floorPrice;
                           return (
                         <div className="border border-gray-100 rounded-xl p-4">
                           <div className="flex items-center justify-between gap-3 mb-2">
@@ -1005,7 +1058,7 @@ export function NewPurchasePage() {
                             </div>
 
                             {/* ── Tier 1: P. Rebaja ── */}
-                            <div className="grid grid-cols-3 gap-3 items-end">
+                            {tierCount > 1 && <div className="grid grid-cols-3 gap-3 items-end">
                               <div>
                                 <label className="block text-xs text-gray-500 mb-1.5 flex items-center justify-between">
                                   <span>{tierLabel(1)}</span>
@@ -1026,10 +1079,10 @@ export function NewPurchasePage() {
                                   <input type="text" readOnly value={item.precioMinorista > 0 ? utilidadMinorista.toFixed(2) : '—'} className={`w-full pl-9 pr-3 py-2 border rounded-lg text-sm font-semibold ${item.precioMinorista > 0 ? (utilidadMinorista >= 0 ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-red-200 bg-red-50 text-red-700') : 'border-gray-100 bg-gray-50 text-gray-400'}`} />
                                 </div>
                               </div>
-                            </div>
+                            </div>}
 
                             {/* ── Tier 2: P. Especial ── */}
-                            <div className="grid grid-cols-3 gap-3 items-end">
+                            {tierCount > 2 && <div className="grid grid-cols-3 gap-3 items-end">
                               <div>
                                 <label className="block text-xs text-gray-500 mb-1.5 flex items-center justify-between">
                                   <span>{tierLabel(2)}</span>
@@ -1050,7 +1103,7 @@ export function NewPurchasePage() {
                                   <input type="text" readOnly value={item.precioEspecial > 0 ? utilidadEspecial.toFixed(2) : '—'} className={`w-full pl-9 pr-3 py-2 border rounded-lg text-sm font-semibold ${item.precioEspecial > 0 ? (utilidadEspecial >= 0 ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-red-200 bg-red-50 text-red-700') : 'border-gray-100 bg-gray-50 text-gray-400'}`} />
                                 </div>
                               </div>
-                            </div>
+                            </div>}
                           </div>
 
                           {/* Utilidad estimada × cantidad */}
@@ -1059,8 +1112,8 @@ export function NewPurchasePage() {
                               <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
                                 <span className="font-medium text-gray-400">Utilidad Estimada:</span>
                                 {item.precioVenta > 0 && <span>{tierLabel(0)}: <span className={`font-semibold ${utilidad * item.quantity >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>S/ {(utilidad * item.quantity).toFixed(2)}</span></span>}
-                                {item.precioMinorista > 0 && <span>{tierLabel(1)}: <span className={`font-semibold ${utilidadMinorista * item.quantity >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>S/ {(utilidadMinorista * item.quantity).toFixed(2)}</span></span>}
-                                {item.precioEspecial > 0 && <span>{tierLabel(2)}: <span className={`font-semibold ${utilidadEspecial * item.quantity >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>S/ {(utilidadEspecial * item.quantity).toFixed(2)}</span></span>}
+                                {tierCount > 1 && item.precioMinorista > 0 && <span>{tierLabel(1)}: <span className={`font-semibold ${utilidadMinorista * item.quantity >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>S/ {(utilidadMinorista * item.quantity).toFixed(2)}</span></span>}
+                                {tierCount > 2 && item.precioEspecial > 0 && <span>{tierLabel(2)}: <span className={`font-semibold ${utilidadEspecial * item.quantity >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>S/ {(utilidadEspecial * item.quantity).toFixed(2)}</span></span>}
                               </div>
                               <span className="ml-auto text-xs text-gray-500">Subtotal: <span className="font-semibold text-gray-700">S/ {(item.quantity * item.costoAdquisicion).toFixed(2)}</span></span>
                             </div>
@@ -1139,15 +1192,15 @@ export function NewPurchasePage() {
         </SectionCard>
 
         {/* Barra de acciones sticky */}
-        <div className="fixed bottom-0 left-0 right-0 lg:left-64 bg-white border-t border-gray-200 px-4 lg:px-8 py-3 z-10 shadow-[0_-2px_8px_rgba(0,0,0,0.04)]">
+        <div className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 left-0 right-0 lg:left-64 bg-white border-t border-gray-200 px-4 lg:px-8 pt-3 pb-7 lg:pb-3 z-40 shadow-[0_-2px_8px_rgba(0,0,0,0.04)]">
           <div className="flex items-center justify-between gap-3 max-w-full">
             <div className="text-xs text-gray-500 hidden sm:block">
               {form.items.length} producto{form.items.length !== 1 ? 's' : ''}
               {creditTotal > 0 && <> · Total <span className="font-semibold text-gray-700">S/ {creditTotal.toFixed(2)}</span></>}
             </div>
             <div className="flex gap-2 ml-auto">
-              <Link to="/purchases" className="px-4 py-2 text-sm text-gray-600 hover:text-gray-800 font-medium">Cancelar</Link>
-              <button type="submit" disabled={!hasValidTotal || createPurchase.isPending} className="px-6 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium disabled:opacity-50 disabled:cursor-not-allowed text-sm">
+              <Link to="/purchases" className="px-4 py-2.5 text-sm text-gray-600 hover:text-gray-800 font-medium">Cancelar</Link>
+              <button type="submit" disabled={!hasValidTotal || createPurchase.isPending} className="px-6 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium disabled:opacity-50 disabled:cursor-not-allowed text-sm">
                 {createPurchase.isPending ? 'Registrando...' : isHistorical ? 'Registrar Factura Histórica' : 'Registrar Compra'}
               </button>
             </div>
@@ -1203,6 +1256,11 @@ export function NewPurchasePage() {
                   : pendingPayload?.paymentType === 'CREDITO' ? 'Crédito' : pendingPayload?.paymentType === 'PENDIENTE_ACUERDO' ? 'Pendiente de acuerdo' : 'Contado'}
               </span>
             </p>
+            {hasInvoiceDifference && (
+              <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                El monto total no coincide con los productos: diferencia de {invoiceSymbol} {Math.abs(invoiceDifference).toFixed(2)}.
+              </p>
+            )}
             {pendingPayload?.paymentType === 'CREDITO' && (
               <p>
                 {pendingPayload?.paymentScheduleType === 'INSTALLMENTS'

@@ -23,6 +23,7 @@ import * as XLSX from 'xlsx';
 import type { Product } from '../../../shared/types';
 import { parseBillingEnabled } from '../../../shared/utils/productBilling';
 import { useAuth } from '../../../app/providers/AuthProvider';
+import { accessRole } from '../../../shared/utils/accessPolicy';
 
 const TAX_TYPES = [
   { value: 'PENDIENTE', label: 'IGV por confirmar' },
@@ -50,6 +51,7 @@ interface BulkProduct {
 export function ProductsPage() {
   const { selectedBranch, user } = useAuth();
   const canManageProducts = user?.role === 'ADMIN';
+  const canSeeSuppliers = accessRole(user, selectedBranch?.id) !== 'ALMACENERO';
   const [searchParams, setSearchParams] = useSearchParams();
   const page = Number(searchParams.get('page') || '1');
   const activeTab = (searchParams.get('tab') || 'active') as 'active' | 'inactive' | 'pending';
@@ -570,9 +572,32 @@ export function ProductsPage() {
           && !p.companyId
           && !p.branchId,
         )
+        // Sin filtro de empresa: los precios que registran las compras se guardan por empresa + sucursal.
+        // Mostramos el de la empresa predeterminada de la sucursal (o el de cualquier empresa de la sucursal).
+        || (!companyId ? branchCompanyPrice(product, t.id) : undefined)
         || null;
     }).filter(Boolean) as typeof product.prices;
   };
+
+  const branchCompanyIds = branchComps.map((c: any) => c.id as string);
+  function branchCompanyPrice(product: Product, tierId: string) {
+    const defaultCompanyId = selectedBranch?.defaultCompanyId;
+    const prices = (product.prices || []).filter(p => p.priceTierId === tierId && p.companyId);
+    return prices.find(p => p.branchId === selectedBranch?.id && p.companyId === defaultCompanyId)
+      || prices.find(p => p.branchId === selectedBranch?.id && branchCompanyIds.includes(p.companyId!))
+      || prices.find(p => !p.branchId && p.companyId === defaultCompanyId)
+      || prices.find(p => !p.branchId && branchCompanyIds.includes(p.companyId!));
+  }
+
+  const [showDetailColumns, setShowDetailColumns] = useState(() => {
+    try { return localStorage.getItem('products.showDetailColumns') === '1'; } catch { return false; }
+  });
+  const toggleDetailColumns = () => setShowDetailColumns(prev => {
+    try { localStorage.setItem('products.showDetailColumns', prev ? '0' : '1'); } catch { /* sin almacenamiento */ }
+    return !prev;
+  });
+  // El estado va como etiqueta bajo el nombre (solo si está pendiente): en cada pestaña el estado ya es el mismo.
+  const DETAIL_COLUMN_KEYS = ['location', 'supplier', 'control', 'cultivo', 'dosis', 'isActive'];
 
   const columns = [
     { key: 'name', header: 'Nombre', render: (item: Product) => {
@@ -581,6 +606,7 @@ export function ProductsPage() {
       return (
         <div>
           <span className="block max-w-[180px] overflow-hidden text-ellipsis whitespace-nowrap" title={item.name}>{item.name}</span>
+          {item.isActive && item.catalogStatus === 'PENDING_REVIEW' && <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[11px] bg-amber-100 text-amber-800">Pendiente de completar</span>}
           {activeCompsList.length > 0 && (
             <div className="flex gap-1 mt-1">
               {activeCompsList.map((c: any) => {
@@ -618,9 +644,9 @@ export function ProductsPage() {
       if (!cat) return <span className="text-gray-400 text-xs">{item.categoryId}</span>;
       if (cat.parentId) {
         const parent = cats.find((c: any) => c.id === cat.parentId);
-        return <span className="text-xs"><span className="text-gray-400">{parent?.name || '?'} › </span>{cat.name}</span>;
+        return <span className="block max-w-[170px] truncate text-xs" title={`${parent?.name || '?'} › ${cat.name}`}><span className="text-gray-400">{parent?.name || '?'} › </span>{cat.name}</span>;
       }
-      return cat.name;
+      return <span className="block max-w-[170px] truncate" title={cat.name}>{cat.name}</span>;
     }},
     { key: 'location', header: 'Ubicación', render: (item: Product) => item.location
       ? <span className="text-xs bg-purple-50 text-purple-700 border border-purple-200 px-2 py-0.5 rounded-full">{item.location}</span>
@@ -633,9 +659,13 @@ export function ProductsPage() {
     { key: 'taxType', header: 'IGV', render: (item: Product) => {
       const t = TAX_TYPES.find(tx => tx.value === (item.taxType || 'GRAVADO'));
       const colors = item.taxType === 'PENDIENTE' ? 'bg-amber-100 text-amber-800' : item.taxType === 'EXONERADO' ? 'bg-yellow-100 text-yellow-800' : item.taxType === 'INAFECTO' ? 'bg-gray-100 text-gray-800' : 'bg-blue-100 text-blue-800';
-      return <span className={`px-2 py-1 rounded-full text-xs ${colors}`}>{t?.label || 'Gravado'}</span>;
+      return (
+        <div className="space-y-1">
+          <span className={`inline-block px-2 py-1 rounded-full text-xs ${colors}`} title={t?.label || 'Gravado'}>{(t?.label || 'Gravado').replace(/\s*\(IGV 18%\)/, '')}</span>
+          {item.billingEnabled === false && <span className="block text-xs text-amber-800">Solo nota de venta</span>}
+        </div>
+      );
     }},
-    { key: 'billingEnabled', header: 'Comprobantes', render: (item: Product) => <span className={`px-2 py-1 rounded-full text-xs ${item.billingEnabled === false ? 'bg-amber-100 text-amber-800' : 'bg-green-50 text-green-800'}`}>{item.billingEnabled === false ? 'Solo nota de venta' : 'Boletas y facturas'}</span> },
     { key: 'prices', header: 'Precios', render: (item: Product) => {
       const displayPrices = getPricesForDisplay(item);
       return (
@@ -657,7 +687,7 @@ export function ProductsPage() {
     { key: 'isActive', header: 'Estado', render: (item: Product) => <span className={`px-2 py-1 rounded-full text-xs ${!item.isActive ? 'bg-red-100 text-red-800' : item.catalogStatus === 'PENDING_REVIEW' ? 'bg-amber-100 text-amber-800' : 'bg-primary-100 text-primary-800'}`}>{!item.isActive ? 'Inactivo' : item.catalogStatus === 'PENDING_REVIEW' ? 'Pendiente de completar' : 'Activo'}</span> },
     { key: 'actions', header: 'Acciones', render: (item: Product) => (
       <div className="flex gap-2">
-        {activeTab === 'active' && <button onClick={() => setSuppliersTarget(item)} className="text-gray-500 hover:text-primary-600" title="Ver proveedores"><Truck size={16} /></button>}
+        {canSeeSuppliers && activeTab === 'active' && <button onClick={() => setSuppliersTarget(item)} className="text-gray-500 hover:text-primary-600" title="Ver proveedores"><Truck size={16} /></button>}
         {activeTab === 'active' && item.tracksLot && <button onClick={() => setLotsTarget(item)} className="text-purple-600 hover:text-purple-800" title="Ver lotes"><Package size={16} /></button>}
         {canManageProducts && activeTab === 'active' && <button onClick={() => openEdit(item)} className="text-blue-600 hover:text-blue-800" title="Editar"><Edit2 size={16} /></button>}
         {canManageProducts && (activeTab === 'active'
@@ -755,7 +785,7 @@ export function ProductsPage() {
             )}
             {branchComps.length > 0 && (
               <select value={priceCompanyFilter} onChange={(e) => setPriceCompanyFilter(e.target.value)} className="flex-1 min-w-0 px-3 py-2 border rounded-lg text-sm">
-                <option value="">Precio base</option>
+                <option value="">Precios de la sucursal</option>
                 {branchComps.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             )}
@@ -886,7 +916,13 @@ export function ProductsPage() {
 
       {/* ── Desktop table ── */}
       <div ref={tableWrapperRef} className="hidden lg:block">
-        <DataTable columns={columns} data={products} isLoading={isLoading} />
+        <div className="flex justify-end mb-2">
+          <button type="button" onClick={toggleDetailColumns} aria-pressed={showDetailColumns}
+            className="text-xs font-medium text-gray-600 px-3 py-1.5 border border-gray-200 rounded-lg hover:bg-gray-50">
+            {showDetailColumns ? 'Ocultar columnas de detalle' : 'Ver más columnas (ubicación, proveedor, control, cultivo, dosis, estado)'}
+          </button>
+        </div>
+        <DataTable columns={showDetailColumns ? columns : columns.filter(c => !DETAIL_COLUMN_KEYS.includes(c.key))} data={products} isLoading={isLoading} />
       </div>
 
       <Pagination page={page} totalPages={Math.ceil(total / 20)} onPageChange={(p) => setParams({ page: p > 1 ? String(p) : '' })} />

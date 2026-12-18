@@ -123,16 +123,17 @@ export function CategoriesPage() {
           return (
             <div key={cat.id} className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
               {/* Category row */}
-              <div className="flex items-center gap-3 px-4 py-3.5">
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2 px-4 py-3.5">
                 <button
                   onClick={() => subs.length > 0 && toggleExpand(cat.id)}
-                  className={`flex-shrink-0 text-gray-400 transition-colors ${subs.length > 0 ? 'hover:text-gray-600 cursor-pointer' : 'opacity-0 cursor-default'}`}>
+                  aria-label={isOpen ? 'Ocultar subcategorías' : 'Ver subcategorías'}
+                  className={`flex-shrink-0 -m-2 p-2 text-gray-400 transition-colors ${subs.length > 0 ? 'hover:text-gray-600 cursor-pointer' : 'opacity-0 cursor-default'}`}>
                   {isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                 </button>
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-semibold text-gray-900">{cat.name}</span>
+                    <span className="font-semibold text-gray-900 break-words min-w-0">{cat.name}</span>
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold flex-shrink-0 ${cat.isActive ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
                       {cat.isActive ? 'Activa' : 'Inactiva'}
                     </span>
@@ -142,21 +143,22 @@ export function CategoriesPage() {
                   )}
                 </div>
 
-                <div className="flex items-center gap-1.5 flex-shrink-0">
-                  <span className="text-xs text-gray-400 hidden sm:block">{subs.length} sub{subs.length !== 1 ? 's' : ''}</span>
+                <div className="flex items-center gap-1.5 w-full sm:w-auto pl-7 sm:pl-0 flex-shrink-0">
+                  <span className="text-xs text-gray-400">{subs.length} sub{subs.length !== 1 ? 's' : ''}</span>
                   {catTotal > 0 && (
                     <span className="text-xs bg-primary-100 text-primary-700 font-semibold px-2 py-0.5 rounded-full">{catTotal} prod.</span>
                   )}
+                  <span className="flex-1 sm:hidden" />
                   <button
                     onClick={() => openCreateSub(cat.id)}
                     title="Agregar subcategoría"
-                    className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors">
+                    className="flex items-center gap-1 px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 text-xs font-medium text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors">
                     <Plus size={12} /> Sub
                   </button>
-                  <button onClick={() => openEdit(cat)} title="Editar" className="p-1.5 text-blue-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors">
+                  <button onClick={() => openEdit(cat)} title="Editar" aria-label={`Editar ${cat.name}`} className="p-2.5 sm:p-1.5 text-blue-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors">
                     <Edit2 size={15} />
                   </button>
-                  <button onClick={() => setDeleteTarget(cat)} title="Eliminar" className="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
+                  <button onClick={() => setDeleteTarget(cat)} title="Eliminar" aria-label={`Eliminar ${cat.name}`} className="p-2.5 sm:p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
                     <Trash2 size={15} />
                   </button>
                 </div>
@@ -171,7 +173,7 @@ export function CategoriesPage() {
                       <Tag size={13} className="text-gray-300 flex-shrink-0" />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm text-gray-700">{sub.name}</span>
+                          <span className="text-sm text-gray-700 break-words min-w-0">{sub.name}</span>
                           <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold flex-shrink-0 ${sub.isActive ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
                             {sub.isActive ? 'Activa' : 'Inactiva'}
                           </span>
@@ -186,10 +188,10 @@ export function CategoriesPage() {
                         )}
                       </div>
                       <div className="flex items-center gap-1 flex-shrink-0">
-                        <button onClick={() => openEdit(sub)} title="Editar" className="p-1.5 text-blue-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors">
+                        <button onClick={() => openEdit(sub)} title="Editar" aria-label={`Editar ${sub.name}`} className="p-2.5 sm:p-1.5 text-blue-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors">
                           <Edit2 size={14} />
                         </button>
-                        <button onClick={() => setDeleteTarget(sub)} title="Eliminar" className="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
+                        <button onClick={() => setDeleteTarget(sub)} title="Eliminar" aria-label={`Eliminar ${sub.name}`} className="p-2.5 sm:p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
                           <Trash2 size={14} />
                         </button>
                       </div>

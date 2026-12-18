@@ -233,25 +233,25 @@ function StockRequestsWorkspace() {
       <div className="mb-5 flex gap-1 overflow-x-auto border-b border-gray-200">
         <button
           onClick={() => setMainTab('availability')}
-          className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium ${
+          className={`flex items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 sm:px-4 py-3 sm:py-2.5 text-[13px] sm:text-sm font-medium ${
             mainTab === 'availability'
               ? 'border-primary-600 text-primary-700'
               : 'border-transparent text-gray-500'
           }`}
         >
-          <PackageSearch size={16} /> Disponibilidad
+          <PackageSearch size={16} className="hidden sm:block" /> Disponibilidad
         </button>
         <button
           onClick={() => setMainTab('requests')}
-          className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium ${
+          className={`flex items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 sm:px-4 py-3 sm:py-2.5 text-[13px] sm:text-sm font-medium ${
             mainTab === 'requests'
               ? 'border-primary-600 text-primary-700'
               : 'border-transparent text-gray-500'
           }`}
         >
-          <Send size={16} /> Solicitudes
+          <Send size={16} className="hidden sm:block" /> Solicitudes
         </button>
-        {user?.role === 'ADMIN' && <button onClick={() => setMainTab('direct')} className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium ${mainTab === 'direct' ? 'border-primary-600 text-primary-700' : 'border-transparent text-gray-500'}`}><ArrowRightLeft size={16} />Transferencia directa</button>}
+        {user?.role === 'ADMIN' && <button onClick={() => setMainTab('direct')} className={`flex items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 sm:px-4 py-3 sm:py-2.5 text-[13px] sm:text-sm font-medium ${mainTab === 'direct' ? 'border-primary-600 text-primary-700' : 'border-transparent text-gray-500'}`}><ArrowRightLeft size={16} className="hidden sm:block" /><span className="sm:hidden">Transferir</span><span className="hidden sm:inline">Transferencia directa</span></button>}
       </div>
 
       {mainTab === 'direct' && user?.role === 'ADMIN' && <DirectTransfersPanel key={selectedBranch.id} companies={branchCompanies} products={products} initialCompanyId={companyId} />}
@@ -300,7 +300,7 @@ function StockRequestsWorkspace() {
           {!productId && consultationBranches.length > 0 && (
             <div>
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-medium text-gray-700">{consultationBranches.length} sucursales disponibles</p>
+                <p className="text-sm font-medium text-gray-700">{consultationBranches.length} {consultationBranches.length === 1 ? 'sucursal disponible' : 'sucursales disponibles'}</p>
                 <p className="text-xs text-gray-500">Selecciona un producto para consultar sus cantidades y precios.</p>
               </div>
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

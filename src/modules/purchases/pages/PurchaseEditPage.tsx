@@ -192,7 +192,9 @@ export function PurchaseEditPage() {
   const sortedTiers = (Array.isArray(priceTiersData) ? priceTiersData : [])
     .filter((t: any) => t.isActive)
     .sort((a: any, b: any) => (a.priority || 0) - (b.priority || 0));
-  const tierLabel = (idx: number) => sortedTiers[idx]?.name ? `P. ${sortedTiers[idx].name}` : ['P. Mayorista', 'P. Rebaja', 'P. Especial'][idx];
+  // Solo se guardan precios para las listas de precios activas (por prioridad, máx. 3).
+  const tierCount = priceTiersData ? Math.min(3, sortedTiers.length) : 1;
+  const tierLabel = (idx: number) => sortedTiers[idx]?.name ? `P. ${sortedTiers[idx].name}` : 'Precio de venta';
 
   const [form, setForm] = useState<FormState | null>(null);
 
@@ -443,7 +445,7 @@ export function PurchaseEditPage() {
     const edits = itemEditsRef.current[productId];
     if (!edits) return;
     const floor = Math.round(edits.unitCost * (1 + edits.minMarginPercent / 100) * 100) / 100;
-    if ([edits.precioVenta, edits.precioMinorista, edits.precioEspecial].some(price => price > 0 && price < floor)) {
+    if ([edits.precioVenta, edits.precioMinorista, edits.precioEspecial].slice(0, tierCount).some(price => price > 0 && price < floor)) {
       toast.error(`Los precios de venta no pueden ser menores al precio piso (S/ ${floor.toFixed(2)})`);
       return;
     }
@@ -487,7 +489,7 @@ export function PurchaseEditPage() {
       return;
     }
     const floor = Math.round(newItem.costoAdquisicion * (1 + newItem.minMarginPercent / 100) * 100) / 100;
-    if ([newItem.precioVenta, newItem.precioMinorista, newItem.precioEspecial].some(price => price > 0 && price < floor)) {
+    if ([newItem.precioVenta, newItem.precioMinorista, newItem.precioEspecial].slice(0, tierCount).some(price => price > 0 && price < floor)) {
       toast.error(`Los precios de venta no pueden ser menores al precio piso (S/ ${floor.toFixed(2)})`);
       return;
     }
@@ -504,8 +506,8 @@ export function PurchaseEditPage() {
           flete: newItem.flete || undefined,
           otrosCostos: newItem.otrosCostos || undefined,
           precioVenta: newItem.precioVenta || undefined,
-          precioMinorista: newItem.precioMinorista || undefined,
-          precioEspecial: newItem.precioEspecial || undefined,
+          precioMinorista: tierCount > 1 ? newItem.precioMinorista || undefined : undefined,
+          precioEspecial: tierCount > 2 ? newItem.precioEspecial || undefined : undefined,
           markupPercent: newItem.markupPercent || undefined,
           markupMinoristaPercent: newItem.markupMinoristaPercent,
           markupEspecialPercent: newItem.markupEspecialPercent,
@@ -886,12 +888,16 @@ export function PurchaseEditPage() {
                   {updatePurchase.isPending ? 'Guardando...' : 'Guardar cambios'}
                 </button>
               </div>
+              <p className="text-xs text-gray-500">
+                Guarda proveedor, comprobante y tipo de pago. Los productos y bonificaciones se guardan por separado, al confirmar cada uno.
+              </p>
             </div>
           </div>
         </form>
 
         {/* ── Products section ── */}
         <SectionCard title={`Productos (${purchase.items?.length ?? 0})`} icon={Package}>
+          <p className="text-xs text-gray-500 -mt-1">Cada cambio en productos se guarda al instante, sin usar «Guardar cambios».</p>
           <div className="space-y-3">
             {(purchase.items ?? []).map((item: any) => {
               const { editable, reason } = getItemEditability(item, products, lots, purchase.receptionStatus, !!(purchase as any).isHistorical);
@@ -989,7 +995,7 @@ export function PurchaseEditPage() {
                             { label: tierLabel(0), markupKey: 'markupPercent', priceKey: 'precioVenta' },
                             { label: tierLabel(1), markupKey: 'markupMinoristaPercent', priceKey: 'precioMinorista' },
                             { label: tierLabel(2), markupKey: 'markupEspecialPercent', priceKey: 'precioEspecial' },
-                          ] as const).map(row => (
+                          ] as const).slice(0, tierCount).map(row => (
                             <div key={row.priceKey} className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 px-3 py-2.5 items-center">
                               <span className="text-xs font-medium text-gray-700">{row.label}</span>
                               <div><span className="sm:hidden block text-[10px] text-gray-400 mb-1">Margen (%)</span><input type="number" min="0" step="0.01" value={edits[row.markupKey]} onChange={e => updateExistingItemPricing(item.productId, row.markupKey, parseFloat(e.target.value) || 0)} className={inputSmCls} /></div>
@@ -1254,8 +1260,8 @@ export function PurchaseEditPage() {
                   const utilidadMinorista = newItem.precioMinorista > 0 ? Math.round((newItem.precioMinorista * 0.985 - newItem.costoAdquisicion) * 100) / 100 : 0;
                   const utilidadEspecial = newItem.precioEspecial > 0 ? Math.round((newItem.precioEspecial * 0.985 - newItem.costoAdquisicion) * 100) / 100 : 0;
                   const bfVenta = floorPrice > 0 && newItem.precioVenta > 0 && newItem.precioVenta < floorPrice;
-                  const bfMinorista = floorPrice > 0 && newItem.precioMinorista > 0 && newItem.precioMinorista < floorPrice;
-                  const bfEspecial = floorPrice > 0 && newItem.precioEspecial > 0 && newItem.precioEspecial < floorPrice;
+                  const bfMinorista = tierCount > 1 && floorPrice > 0 && newItem.precioMinorista > 0 && newItem.precioMinorista < floorPrice;
+                  const bfEspecial = tierCount > 2 && floorPrice > 0 && newItem.precioEspecial > 0 && newItem.precioEspecial < floorPrice;
                   return (
                     <div className="border border-gray-100 rounded-xl p-4">
                       <div className="flex items-center justify-between gap-3 mb-2">
@@ -1320,7 +1326,7 @@ export function PurchaseEditPage() {
                         </div>
 
                         {/* Tier 1 */}
-                        <div className="grid grid-cols-3 gap-3 items-end">
+                        {tierCount > 1 && <div className="grid grid-cols-3 gap-3 items-end">
                           <div>
                             <label className="block text-xs text-gray-500 mb-1.5 flex items-center justify-between">
                               <span>{tierLabel(1)}</span>
@@ -1356,10 +1362,10 @@ export function PurchaseEditPage() {
                               />
                             </div>
                           </div>
-                        </div>
+                        </div>}
 
                         {/* Tier 2 */}
-                        <div className="grid grid-cols-3 gap-3 items-end">
+                        {tierCount > 2 && <div className="grid grid-cols-3 gap-3 items-end">
                           <div>
                             <label className="block text-xs text-gray-500 mb-1.5 flex items-center justify-between">
                               <span>{tierLabel(2)}</span>
@@ -1395,7 +1401,7 @@ export function PurchaseEditPage() {
                               />
                             </div>
                           </div>
-                        </div>
+                        </div>}
                       </div>
 
                       {/* Utilidad estimada × cantidad */}
@@ -1404,8 +1410,8 @@ export function PurchaseEditPage() {
                           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
                             <span className="font-medium text-gray-400">Utilidad Estimada:</span>
                             {newItem.precioVenta > 0 && <span>{tierLabel(0)}: <span className={`font-semibold ${utilidad * newItem.quantity >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>S/ {(utilidad * newItem.quantity).toFixed(2)}</span></span>}
-                            {newItem.precioMinorista > 0 && <span>{tierLabel(1)}: <span className={`font-semibold ${utilidadMinorista * newItem.quantity >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>S/ {(utilidadMinorista * newItem.quantity).toFixed(2)}</span></span>}
-                            {newItem.precioEspecial > 0 && <span>{tierLabel(2)}: <span className={`font-semibold ${utilidadEspecial * newItem.quantity >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>S/ {(utilidadEspecial * newItem.quantity).toFixed(2)}</span></span>}
+                            {tierCount > 1 && newItem.precioMinorista > 0 && <span>{tierLabel(1)}: <span className={`font-semibold ${utilidadMinorista * newItem.quantity >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>S/ {(utilidadMinorista * newItem.quantity).toFixed(2)}</span></span>}
+                            {tierCount > 2 && newItem.precioEspecial > 0 && <span>{tierLabel(2)}: <span className={`font-semibold ${utilidadEspecial * newItem.quantity >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>S/ {(utilidadEspecial * newItem.quantity).toFixed(2)}</span></span>}
                           </div>
                           <span className="ml-auto text-xs text-gray-500">Subtotal: <span className="font-semibold text-gray-700">S/ {(newItem.quantity * newItem.costoAdquisicion).toFixed(2)}</span></span>
                         </div>

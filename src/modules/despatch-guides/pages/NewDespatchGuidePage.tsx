@@ -117,12 +117,12 @@ export function NewDespatchGuidePage() {
       <section className="space-y-3 rounded-xl border border-gray-200 bg-white p-4">
         <h2 className="text-sm font-bold text-gray-800">Traslado</h2>
         <p className="text-xs text-gray-500">Motivo: Compra. Tu empresa figura como remitente y destinatario; el proveedor queda identificado en la guía.</p>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div><label className={label} htmlFor="guide-weight">Peso bruto total</label><input id="guide-weight" type="number" min="0.001" step="0.001" required value={form.grossWeight} onChange={e => set({ grossWeight: e.target.value })} className={input} /></div>
           <div><label className={label} htmlFor="guide-unit">Unidad de peso</label><select id="guide-unit" value={form.weightUnit} onChange={e => set({ weightUnit: e.target.value })} className={input}><option value="KGM">Kilogramos</option><option value="TNE">Toneladas</option></select></div>
           <div><label className={label} htmlFor="guide-packages">Bultos (opcional)</label><input id="guide-packages" type="number" min="1" step="1" value={form.packages} onChange={e => set({ packages: e.target.value })} className={input} /></div>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-2 rounded-lg border border-gray-100 bg-gray-50 p-3">
             <p className="text-xs font-bold uppercase tracking-wide text-gray-500">Partida · almacén del proveedor</p>
             <div><label className={label} htmlFor="guide-from">Dirección</label><input id="guide-from" required maxLength={500} value={form.departureAddress} onChange={e => set({ departureAddress: e.target.value })} className={input} /></div>
@@ -144,12 +144,12 @@ export function NewDespatchGuidePage() {
         <div className="flex flex-wrap gap-2">
           {[{ value: '02', text: 'Privado (vehículo propio)' }, { value: '01', text: 'Público (transportista contratado)' }].map(option => <button key={option.value} type="button" aria-pressed={form.transportMode === option.value} onClick={() => set({ transportMode: option.value })} className={`rounded-lg border px-3 py-1.5 text-sm font-medium ${form.transportMode === option.value ? 'border-primary-600 bg-primary-600 text-white' : 'border-gray-300 bg-white text-gray-600 hover:border-primary-400'}`}>{option.text}</button>)}
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {!privateTransport && <div><label className={label} htmlFor="guide-delivery-date">Fecha de entrega al transportista</label><input id="guide-delivery-date" type="date" min={today()} required value={form.carrierDeliveryDate} onChange={e => set({ carrierDeliveryDate: e.target.value })} className={input} /></div>}
           {startDateRequired && <div><label className={label} htmlFor="guide-date">Inicio del traslado</label><input id="guide-date" type="date" min={today()} required value={form.transferDate} onChange={e => set({ transferDate: e.target.value })} className={input} /></div>}
         </div>
         <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={form.lightVehicle} onChange={e => set({ lightVehicle: e.target.checked })} /> El traslado es en un vehículo menor (auto, camioneta SUV, moto: categoría M1 o L)</label>
-        {!privateTransport && <div className="grid gap-3 sm:grid-cols-3">
+        {!privateTransport && <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div><label className={label} htmlFor="guide-carrier-ruc">RUC del transportista</label>
             <div className="flex gap-1.5">
               <input id="guide-carrier-ruc" inputMode="numeric" maxLength={11} required={needsTransportData} value={form.carrierRuc} onChange={e => { const ruc = e.target.value.replace(/\D/g, ''); set({ carrierRuc: ruc }); setCarrierLookup({ loading: false }); if (ruc.length === 11) searchCarrier(ruc); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); searchCarrier(); } }} className={input} />
@@ -166,7 +166,7 @@ export function NewDespatchGuidePage() {
           <div className="sm:w-48"><label className={label} htmlFor="guide-plate">Placa (sin guion)</label><input id="guide-plate" maxLength={8} required={vehicleRequired} placeholder="ABC123" value={form.vehiclePlate} onChange={e => set({ vehiclePlate: upper(e.target.value) })} className={input} /></div>
           {drivers.map((driver, index) => {
             const change = (value: Partial<typeof emptyDriver>) => setDrivers(drivers.map((current, position) => position === index ? { ...current, ...value } : current));
-            return <div key={index} className="grid gap-3 rounded-lg border border-gray-100 bg-gray-50 p-3 sm:grid-cols-[7rem_9rem_1fr_1fr_9rem_auto]">
+            return <div key={index} className="grid grid-cols-1 gap-3 rounded-lg border border-gray-100 bg-gray-50 p-3 sm:grid-cols-[7rem_9rem_1fr_1fr_9rem_auto]">
               <div><label className={label}>Documento</label><select aria-label={`Tipo de documento del conductor ${index + 1}`} value={driver.documentType} onChange={e => change({ documentType: e.target.value })} className={input}><option value="1">DNI</option><option value="4">Carné ext.</option><option value="7">Pasaporte</option></select></div>
               <div><label className={label}>Número</label><input aria-label={`Documento del conductor ${index + 1}`} required={vehicleRequired} maxLength={15} value={driver.documentNumber} onChange={e => change({ documentNumber: upper(e.target.value) })} className={input} /></div>
               <div><label className={label}>Nombres</label><input aria-label={`Nombres del conductor ${index + 1}`} required={vehicleRequired || !!driver.documentNumber} maxLength={250} value={driver.firstName} onChange={e => change({ firstName: e.target.value.toUpperCase() })} className={input} /></div>
@@ -183,7 +183,7 @@ export function NewDespatchGuidePage() {
         <h2 className="text-sm font-bold text-gray-800">Bienes a trasladar</h2>
         {items.map((item, index) => {
           const change = (value: Partial<DespatchItem>) => setItems(items.map((current, position) => position === index ? { ...current, ...value } : current));
-          return <div key={index} className="grid gap-3 sm:grid-cols-[1fr_7rem_8rem_auto]">
+          return <div key={index} className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_7rem_8rem_auto]">
             <div><label className={label}>Descripción</label><input aria-label={`Descripción del bien ${index + 1}`} required maxLength={500} value={item.description} onChange={e => change({ description: e.target.value })} className={input} /></div>
             <div><label className={label}>Unidad</label><input aria-label={`Unidad del bien ${index + 1}`} required maxLength={20} value={item.unit} onChange={e => change({ unit: e.target.value })} className={input} /></div>
             <div><label className={label}>Cantidad</label><input aria-label={`Cantidad del bien ${index + 1}`} type="number" min="0.0001" step="0.0001" required value={item.quantity || ''} onChange={e => change({ quantity: parseFloat(e.target.value) || 0 })} className={input} /></div>

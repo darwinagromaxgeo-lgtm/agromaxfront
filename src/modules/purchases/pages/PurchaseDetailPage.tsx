@@ -7,6 +7,7 @@ import { ImageModal } from '../../../shared/components/ImageModal';
 import { Modal } from '../../../shared/components/Modal';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { ArrowLeft, ShoppingCart, Building2, CreditCard, Package, PackageCheck, Clock, CheckCircle2, AlertCircle, X, FileText, Calendar, Camera, ImageIcon, FolderOpen, Pencil, Trash2, Truck } from 'lucide-react';
+import toast from 'react-hot-toast';
 import type { Purchase, PurchaseItem, PurchaseReception, PurchaseReceptionItem, PurchaseReceptionStatus, AccountPayable } from '../../../shared/types';
 
 function pendingBonifications(purchase: Purchase) {
@@ -95,11 +96,22 @@ export function PurchaseDetailPage() {
     img.src = url;
   });
 
+  // La recepción se registra por producto: si una compra antigua tiene el mismo producto en varias filas,
+  // solo se puede recibir la primera fila con saldo (el backend busca la primera coincidencia).
+  const receivableItems = (p: Purchase) => {
+    const seen = new Set<string>();
+    return p.items.filter((item: PurchaseItem) => {
+      if (seen.has(item.productId)) return false;
+      seen.add(item.productId);
+      return true;
+    }).filter((item: PurchaseItem) => item.quantity - (item.receivedQty || 0) > 0);
+  };
+  const hasDuplicateProducts = (p: Purchase) => new Set(p.items.map(i => i.productId)).size !== p.items.length;
+
   const openModal = (p: Purchase) => {
     const initial: Record<string, number> = {};
-    p.items.forEach(item => {
-      const pending = item.quantity - (item.receivedQty || 0);
-      if (pending > 0) initial[item.productId] = pending;
+    receivableItems(p).forEach(item => {
+      initial[item.productId] = item.quantity - (item.receivedQty || 0);
     });
     setQuantities(initial);
     setNotes('');
@@ -107,12 +119,19 @@ export function PurchaseDetailPage() {
   };
 
   const handleReceive = async (p: Purchase) => {
+    const over = receivableItems(p).find(item => (quantities[item.productId] ?? 0) > item.quantity - (item.receivedQty || 0));
+    if (over) {
+      toast.error(`"${over.productName || 'Producto'}": no puedes recibir más de ${over.quantity - (over.receivedQty || 0)} unidades pendientes`);
+      return;
+    }
     const items = Object.entries(quantities)
       .filter(([, qty]) => qty > 0)
       .map(([productId, quantity]) => ({ productId, quantity }));
     if (items.length === 0 && (p.items.length > 0 || pendingBonifications(p).length === 0)) return;
-    await registerReception.mutateAsync({ id: p.id, data: { items, notes: notes.trim() || undefined } });
-    setShowModal(false);
+    try {
+      await registerReception.mutateAsync({ id: p.id, data: { items, notes: notes.trim() || undefined } });
+      setShowModal(false);
+    } catch { /* el hook muestra el error y el modal se mantiene abierto */ }
   };
 
   const handleDelete = async () => {
@@ -163,8 +182,8 @@ export function PurchaseDetailPage() {
   return (
     <div>
       {/* Header */}
-      <div className="flex items-start gap-3 mb-6">
-        <Link to={backTo} className="p-2 rounded-lg hover:bg-gray-100 text-gray-600 mt-0.5 flex-shrink-0" title="Volver">
+      <div className="flex flex-wrap items-start gap-3 mb-6">
+        <Link to={backTo} className="p-2 rounded-lg hover:bg-gray-100 text-gray-600 mt-0.5 flex-shrink-0" title="Volver" aria-label="Volver">
           <ArrowLeft size={18} />
         </Link>
         <div className="flex-1 min-w-0">
@@ -175,7 +194,7 @@ export function PurchaseDetailPage() {
             <StatusIcon size={12} /> {statusCfg.label}
           </span>
         </div>
-        <div className="flex items-center gap-2 flex-shrink-0">
+        <div className="flex items-center gap-2 w-full sm:w-auto sm:flex-shrink-0 pl-11 sm:pl-0">
           <WriteAccess><Link
             to={`/purchases/${purchase.id}/edit`}
             className="flex items-center gap-1.5 px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50 shadow-sm"
@@ -575,23 +594,47 @@ export function PurchaseDetailPage() {
                 ))}
               </ul>}
               <div className="space-y-3">
-                {purchase.items.filter((item: PurchaseItem) => (item.quantity - (item.receivedQty || 0)) > 0).map((item: PurchaseItem) => {
+                {!receivesOnlyBonuses && receivableItems(purchase).length > 1 && (
+                  <div className="flex gap-2 text-xs">
+                    <button type="button" onClick={() => setQuantities(Object.fromEntries(receivableItems(purchase).map(i => [i.productId, i.quantity - (i.receivedQty || 0)])))} className="px-3 py-2 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">Recibir todo</button>
+                    <button type="button" onClick={() => setQuantities(Object.fromEntries(receivableItems(purchase).map(i => [i.productId, 0])))} className="px-3 py-2 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50">Poner todo en 0</button>
+                  </div>
+                )}
+                {hasDuplicateProducts(purchase) && (
+                  <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                    Esta compra tiene el mismo producto en varias filas. Solo se puede recibir la primera fila de cada producto desde aquí.
+                  </p>
+                )}
+                {receivableItems(purchase).map((item: PurchaseItem) => {
                   const pending = item.quantity - (item.receivedQty || 0);
+                  const value = quantities[item.productId] ?? pending;
+                  const inputId = `receive-${item.productId}`;
                   return (
                     <div key={item.productId} className="bg-gray-50 rounded-xl p-3">
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-sm font-medium text-gray-800">{item.productName || item.productId}</span>
-                        <span className="text-xs text-orange-600 font-medium">Pendiente: {pending}</span>
+                      <div className="flex items-start justify-between gap-2 mb-2">
+                        <div className="min-w-0">
+                          <span className="block text-sm font-medium text-gray-800">{item.productName || item.productId}</span>
+                          {(item.lotNumber || item.expirationDate) && (
+                            <span className="block text-xs text-gray-500 mt-0.5">
+                              {item.lotNumber && <>Lote <span className="font-mono font-medium text-gray-700">{item.lotNumber}</span></>}
+                              {item.lotNumber && item.expirationDate && ' · '}
+                              {item.expirationDate && <>Vence {new Date(item.expirationDate).toLocaleDateString('es-PE', { timeZone: 'UTC' })}</>}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-xs text-orange-600 font-medium shrink-0">Pendiente: {pending}</span>
                       </div>
                       <div className="flex items-center gap-3">
-                        <label className="text-xs text-gray-500 shrink-0">Cantidad recibida:</label>
+                        <label htmlFor={inputId} className="text-xs text-gray-500 shrink-0">Cantidad recibida:</label>
                         <input
-                          type="number" min={0} max={pending} step="0.01"
-                          value={quantities[item.productId] ?? pending}
+                          id={inputId}
+                          type="number" min={0} max={pending} step="0.01" inputMode="decimal"
+                          value={value}
                           onChange={(e) => setQuantities(prev => ({ ...prev, [item.productId]: parseFloat(e.target.value) || 0 }))}
-                          className="flex-1 px-3 py-1.5 border-2 border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400 focus:border-primary-400"
+                          className={`flex-1 min-w-0 px-3 py-2 border-2 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400 focus:border-primary-400 ${value > pending ? 'border-red-400 bg-red-50' : 'border-gray-200'}`}
                         />
                       </div>
+                      {value > pending && <p className="text-xs text-red-600 mt-1">Máximo {pending} (lo pendiente)</p>}
                     </div>
                   );
                 })}
@@ -601,11 +644,14 @@ export function PurchaseDetailPage() {
                 <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="Ej: Llegaron en buen estado, faltó 1 saco..." className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-400" />
               </div>
             </div>
-            <div className="px-6 py-4 border-t border-gray-100">
+            <div className="px-6 py-4 border-t border-gray-100 flex gap-3">
+              <button type="button" onClick={() => setShowModal(false)} className="px-4 py-3 border border-gray-200 rounded-xl text-sm font-medium text-gray-600 hover:bg-gray-50">
+                Cancelar
+              </button>
               <button
                 onClick={() => handleReceive(purchase)}
                 disabled={registerReception.isPending || (!receivesOnlyBonuses && Object.values(quantities).every(q => q <= 0))}
-                className="w-full py-3 bg-primary-600 text-white rounded-xl hover:bg-primary-700 disabled:opacity-50 font-semibold transition-colors"
+                className="flex-1 py-3 bg-primary-600 text-white rounded-xl hover:bg-primary-700 disabled:opacity-50 font-semibold transition-colors"
               >
                 {registerReception.isPending ? 'Registrando...' : 'Confirmar Recepción'}
               </button>
@@ -622,8 +668,21 @@ export function PurchaseDetailPage() {
           <div className="bg-gray-50 rounded-xl p-4 text-sm text-gray-700">
             <p className="font-medium text-gray-800 mb-2">Al eliminar la compra también se eliminará:</p>
             <ul className="space-y-2 list-disc pl-5">
-              <li>Stock de productos comprados</li>
-              <li>Cuentas por pagar</li>
+              <li>
+                Stock de productos recibidos
+                {(() => {
+                  const received = [...purchase.items, ...(purchase.bonificationItems ?? [])].filter(i => (i.receivedQty || 0) > 0);
+                  if (!received.length) return <span className="block text-xs text-gray-500">Aún no se recibió mercadería: el stock no cambia.</span>;
+                  return (
+                    <ul className="mt-1 text-xs text-gray-600 space-y-0.5">
+                      {received.map((i, idx) => (
+                        <li key={idx}>− {i.receivedQty} · {i.productName || i.productId}{i.lotNumber ? ` (lote ${i.lotNumber})` : ''}</li>
+                      ))}
+                    </ul>
+                  );
+                })()}
+              </li>
+              <li>Cuenta por pagar{accountPayable && accountPayable.paidAmount > 0 ? <span className="block text-xs text-red-700 font-medium">Ya tiene pagos registrados por {accountPayable.currency === 'USD' ? '$' : 'S/'} {accountPayable.paidAmount.toFixed(2)}</span> : null}</li>
             </ul>
             <p className="mt-3 text-xs text-gray-500">El stock nunca quedará en negativo; como mínimo quedará en 0.</p>
           </div>

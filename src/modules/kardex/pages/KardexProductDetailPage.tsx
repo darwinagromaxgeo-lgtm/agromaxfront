@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useKardex } from '../hooks/useKardex';
+import { useAuth } from '../../../app/providers/AuthProvider';
+import { accessRole } from '../../../shared/utils/accessPolicy';
 import { useSales } from '../../sales/hooks/useSales';
 import { useCompanies } from '../../companies/hooks/useCompanies';
 import { useClients } from '../../clients/hooks/useClients';
@@ -8,7 +10,7 @@ import { useInventoryCatalog } from '../../products/hooks/useProducts';
 import { DataTable } from '../../../shared/components/DataTable';
 import { Pagination } from '../../../shared/components/Pagination';
 import { SearchableSelect } from '../../../shared/components/SearchableSelect';
-import { ArrowLeft, ClipboardList, ArrowUpCircle, ArrowDownCircle, Users, Package } from 'lucide-react';
+import { ArrowLeft, ClipboardList, ArrowUpCircle, ArrowDownCircle, Users, Package, SlidersHorizontal } from 'lucide-react';
 import type { Company, Client, Sale, SaleItem } from '../../../shared/types';
 
 const MOVEMENT_LABELS: Record<string, { label: string; color: string; isEntry: boolean }> = {
@@ -54,6 +56,9 @@ export function KardexProductDetailPage() {
   const navigate = useNavigate();
 
   const [tab, setTab] = useState<Tab>('movements');
+  const { user, selectedBranch } = useAuth();
+  // El almacén no consulta ventas: la pestaña por cliente usa datos comerciales.
+  const canSeeSales = accessRole(user, selectedBranch?.id) !== 'ALMACENERO';
 
   const { data: catalog, isLoading: productLoading } = useInventoryCatalog();
   const product = catalog?.data.find(item => item.id === productId);
@@ -62,35 +67,52 @@ export function KardexProductDetailPage() {
   const companyList: Company[] = Array.isArray(companies) ? companies : [];
   const getCompanyName = (id: string) => companyList.find((c) => c.id === id)?.name || id;
 
+  // Saldo actual por empresa = stock resultante del último movimiento registrado (sin filtros).
+  const { data: latestData } = useKardex({ page: 1, limit: 50, productId });
+  const currentBalances = useMemo(() => {
+    const seen = new Map<string, number>();
+    for (const movement of (latestData?.data || []) as StockMovement[]) {
+      if (!seen.has(movement.companyId)) seen.set(movement.companyId, movement.newStock);
+    }
+    return [...seen.entries()];
+  }, [latestData]);
+
   return (
     <div>
-      <div className="flex items-center gap-3 mb-6">
+      <div className="flex items-start gap-3 mb-6">
         <button
           onClick={() => navigate(-1)}
-          className="text-gray-500 hover:text-gray-700 p-1 rounded hover:bg-gray-100"
+          className="text-gray-500 hover:text-gray-700 p-2 rounded-lg hover:bg-gray-100 flex-shrink-0"
           aria-label="Volver"
         >
           <ArrowLeft size={20} />
         </button>
-        <div className="flex items-center gap-2 text-gray-400 text-sm">
-          <ClipboardList size={16} /> <span>Kardex</span> <span>/</span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 text-gray-400 text-xs mb-0.5">
+            <ClipboardList size={13} /> <span>Kardex</span>
+          </div>
+          <h1 className="text-xl sm:text-2xl font-bold text-gray-800 flex items-start gap-2 break-words">
+            <Package size={22} className="flex-shrink-0 mt-1 hidden sm:block" />
+            {productLoading ? 'Cargando...' : product?.name || 'Producto'}
+          </h1>
+          <div className="flex flex-wrap items-center gap-2 mt-1.5">
+            {product?.unit && (
+              <span className="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded">Unidad: {product.unit}</span>
+            )}
+            {currentBalances.map(([companyId, balance]) => (
+              <span key={companyId} className="text-xs bg-primary-50 text-primary-800 border border-primary-100 px-2 py-1 rounded" title="Saldo según el último movimiento">
+                Stock{currentBalances.length > 1 ? ` · ${getCompanyName(companyId)}` : ''}: <span className="font-semibold">{balance}</span>
+              </span>
+            ))}
+          </div>
         </div>
-        <h1 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
-          <Package size={22} />
-          {productLoading ? 'Cargando...' : product?.name || 'Producto'}
-        </h1>
-        {product?.unit && (
-          <span className="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded">
-            Unidad: {product.unit}
-          </span>
-        )}
       </div>
 
       <div className="bg-white rounded-lg shadow mb-4">
         <div className="flex border-b">
           <button
             onClick={() => setTab('movements')}
-            className={`px-5 py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
+            className={`px-3 sm:px-5 py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
               tab === 'movements'
                 ? 'border-primary-600 text-primary-700'
                 : 'border-transparent text-gray-500 hover:text-gray-700'
@@ -98,20 +120,20 @@ export function KardexProductDetailPage() {
           >
             <ClipboardList size={16} /> Movimientos
           </button>
-          <button
+          {canSeeSales && <button
             onClick={() => setTab('byClient')}
-            className={`px-5 py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
+            className={`px-3 sm:px-5 py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
               tab === 'byClient'
                 ? 'border-primary-600 text-primary-700'
                 : 'border-transparent text-gray-500 hover:text-gray-700'
             }`}
           >
             <Users size={16} /> Ventas por cliente
-          </button>
+          </button>}
         </div>
 
         <div className="p-4">
-          {tab === 'movements' ? (
+          {tab === 'movements' || !canSeeSales ? (
             <MovementsTab
               productId={productId}
               companyList={companyList}
@@ -142,6 +164,8 @@ function MovementsTab({ productId, companyList, getCompanyName }: TabProps) {
   const [movementType, setMovementType] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
+  const activeFilters = [companyId, movementType, startDate, endDate].filter(Boolean).length;
 
   const params: Record<string, any> = { page, limit: 25, productId };
   if (companyId) params.companyId = companyId;
@@ -195,8 +219,8 @@ function MovementsTab({ productId, companyList, getCompanyName }: TabProps) {
       },
     },
     {
-      key: 'entrada',
-      header: 'Entrada',
+      key: 'quantity',
+      header: 'Cantidad',
       render: (item: StockMovement) => {
         const info = MOVEMENT_LABELS[item.movementType];
         return info?.isEntry ? (
@@ -204,35 +228,18 @@ function MovementsTab({ productId, companyList, getCompanyName }: TabProps) {
             <ArrowUpCircle size={14} /> +{item.quantity}
           </span>
         ) : (
-          <span className="text-gray-300">-</span>
-        );
-      },
-    },
-    {
-      key: 'salida',
-      header: 'Salida',
-      render: (item: StockMovement) => {
-        const info = MOVEMENT_LABELS[item.movementType];
-        return !info?.isEntry ? (
           <span className="text-red-600 font-semibold flex items-center gap-1">
             <ArrowDownCircle size={14} /> -{item.quantity}
           </span>
-        ) : (
-          <span className="text-gray-300">-</span>
         );
       },
     },
     {
-      key: 'previousStock',
-      header: 'Stock Ant.',
+      key: 'balance',
+      header: 'Saldo',
       render: (item: StockMovement) => (
-        <span className="text-gray-500">{item.previousStock}</span>
+        <span className="text-gray-500">{item.previousStock} → <span className="font-semibold text-gray-800">{item.newStock}</span></span>
       ),
-    },
-    {
-      key: 'newStock',
-      header: 'Stock Nuevo',
-      render: (item: StockMovement) => <span className="font-semibold">{item.newStock}</span>,
     },
     {
       key: 'description',
@@ -247,8 +254,16 @@ function MovementsTab({ productId, companyList, getCompanyName }: TabProps) {
 
   return (
     <div>
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3 mb-4">
-        <div>
+      <button
+        type="button"
+        onClick={() => setShowFilters(v => !v)}
+        aria-expanded={showFilters}
+        className={`lg:hidden mb-3 w-full flex items-center justify-center gap-2 min-h-[40px] border rounded-lg text-sm font-medium ${showFilters ? 'bg-primary-600 text-white border-primary-600' : 'text-gray-600 border-gray-200'}`}
+      >
+        <SlidersHorizontal size={15} /> Filtros{activeFilters > 0 ? ` (${activeFilters})` : ''}
+      </button>
+      <div className={`${showFilters ? 'grid' : 'hidden'} lg:grid grid-cols-2 lg:grid-cols-5 gap-3 mb-4`}>
+        <div className="col-span-2 lg:col-span-1">
           <label className="block text-xs font-medium text-gray-500 mb-1">Empresa</label>
           <select
             value={companyId}
@@ -266,7 +281,7 @@ function MovementsTab({ productId, companyList, getCompanyName }: TabProps) {
             ))}
           </select>
         </div>
-        <div>
+        <div className="col-span-2 lg:col-span-1">
           <label className="block text-xs font-medium text-gray-500 mb-1">Tipo movimiento</label>
           <select
             value={movementType}
@@ -311,7 +326,7 @@ function MovementsTab({ productId, companyList, getCompanyName }: TabProps) {
             className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500"
           />
         </div>
-        <div className="flex items-end">
+        <div className="col-span-2 lg:col-span-1 flex items-end">
           <button
             onClick={resetFilters}
             className="text-sm text-gray-500 hover:text-gray-700 underline"
@@ -321,7 +336,39 @@ function MovementsTab({ productId, companyList, getCompanyName }: TabProps) {
         </div>
       </div>
 
-      <DataTable columns={columns} data={movements} isLoading={isLoading} />
+      {/* Mobile cards */}
+      <div className="lg:hidden space-y-2">
+        {isLoading ? (
+          <div className="py-10 text-center text-gray-400 text-sm">Cargando...</div>
+        ) : movements.map((item) => {
+          const info = MOVEMENT_LABELS[item.movementType] || { label: item.movementType, color: 'bg-gray-100 text-gray-800', isEntry: true };
+          return (
+            <div key={item.id} className="rounded-xl border border-gray-100 p-3">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className="text-xs text-gray-500">
+                  {new Date(item.date).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })}{' '}
+                  <span className="text-gray-400">{new Date(item.date).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}</span>
+                </span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold flex-shrink-0 ${info.color}`}>{info.label}</span>
+              </div>
+              <div className="flex items-center gap-3 text-sm">
+                {info.isEntry
+                  ? <span className="text-primary-600 font-semibold flex items-center gap-1"><ArrowUpCircle size={14} /> +{item.quantity}</span>
+                  : <span className="text-red-600 font-semibold flex items-center gap-1"><ArrowDownCircle size={14} /> -{item.quantity}</span>}
+                <span className="text-gray-500">{item.previousStock} → <span className="font-semibold text-gray-800">{item.newStock}</span></span>
+              </div>
+              {companyList.length > 1 && <div className="text-xs text-gray-400 mt-1 truncate">{getCompanyName(item.companyId)}</div>}
+              {item.description && <div className="text-xs text-gray-500 mt-1 break-words">{item.description}</div>}
+            </div>
+          );
+        })}
+      </div>
+
+      {(isLoading || movements.length > 0) && (
+        <div className="hidden lg:block">
+          <DataTable columns={columns} data={movements} isLoading={isLoading} />
+        </div>
+      )}
       <Pagination page={page} totalPages={Math.ceil(total / 25)} onPageChange={setPage} />
 
       {!isLoading && movements.length === 0 && (
