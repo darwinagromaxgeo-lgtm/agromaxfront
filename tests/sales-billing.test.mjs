@@ -72,9 +72,44 @@ test('sales billing lookup batches IDs, paginates and reuses the existing authen
   assert.equal(calls[2].saleIds, ids[50]);
 });
 
-async function mountBoleta(t, { resumeDraft = false, groups, timeoutOnce = false } = {}) {
+async function mountSalesDialog(t, componentName, props, { billingService, creditNoteService }) {
   const { QueryClient, QueryClientProvider } = require('@tanstack/react-query');
   const { MemoryRouter } = require('react-router-dom');
+  const base = fileURLToPath(new URL('../src/', import.meta.url));
+  const cache = new Map();
+  const load = filename => {
+    if (cache.has(filename)) return cache.get(filename).exports;
+    const loaded = new Module(filename); loaded.filename = filename; loaded.paths = Module._nodeModulePaths(path.dirname(filename)); cache.set(filename, loaded);
+    const original = loaded.require.bind(loaded);
+    loaded.require = specifier => {
+      if (!specifier.startsWith('.')) return original(specifier);
+      const target = path.resolve(path.dirname(filename), specifier);
+      if (target === path.join(base, 'app/providers/AuthProvider')) return { useAuth: () => ({ user: { role: 'ADMIN' }, selectedBranch: { id: 'branch' } }) };
+      if (target.endsWith('/billingService')) return { billingService };
+      if (target.endsWith('/creditNoteService')) return { creditNoteService };
+      if (target.endsWith('/lookupService')) return { lookupService: {} };
+      const file = [target + '.ts', target + '.tsx'].find(existsSync);
+      return file ? load(file) : original(specifier);
+    };
+    loaded._compile(ts.transpileModule(readFileSync(filename, 'utf8'), { compilerOptions: {
+      module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
+    } }).outputText, filename);
+    return loaded.exports;
+  };
+  const SalesDialog = load(path.join(base, 'modules/sales/components', componentName + '.tsx'))[componentName];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  let tree;
+  await act(async () => { tree = TestRenderer.create(React.createElement(MemoryRouter, {}, React.createElement(QueryClientProvider, { client },
+    React.createElement(SalesDialog, { ...props, onClose() {}, onPreview() {} }),
+  ))); });
+  const settle = async () => { for (let index = 0; index < 5; index++) await act(async () => new Promise(resolve => setTimeout(resolve, 5))); };
+  await settle();
+  t.after(() => { act(() => tree.unmount()); client.clear(); });
+  const button = label => tree.root.findAllByType('button').find(node => React.Children.toArray(node.props.children).includes(label));
+  return { tree, button, settle };
+}
+
+async function mountBoleta(t, { resumeDraft = false, groups, timeoutOnce = false } = {}) {
   const note = { ...sale, voucherType: 'NONE', branchId: 'branch', noteSeries: 'NV01', noteNumber: 10 };
   const customer = { name: 'Cliente de prueba', documentType: 'DNI', documentNumber: '12345678' };
   const draft = {
@@ -108,37 +143,8 @@ async function mountBoleta(t, { resumeDraft = false, groups, timeoutOnce = false
       return saved[0];
     },
   };
-  const base = fileURLToPath(new URL('../src/', import.meta.url));
-  const cache = new Map();
-  const load = filename => {
-    if (cache.has(filename)) return cache.get(filename).exports;
-    const loaded = new Module(filename); loaded.filename = filename; loaded.paths = Module._nodeModulePaths(path.dirname(filename)); cache.set(filename, loaded);
-    const original = loaded.require.bind(loaded);
-    loaded.require = specifier => {
-      if (!specifier.startsWith('.')) return original(specifier);
-      const target = path.resolve(path.dirname(filename), specifier);
-      if (target === path.join(base, 'app/providers/AuthProvider')) return { useAuth: () => ({ user: { role: 'ADMIN' }, selectedBranch: { id: 'branch' } }) };
-      if (target.endsWith('/billingService')) return { billingService };
-      if (target.endsWith('/lookupService')) return { lookupService: {} };
-      const file = [target + '.ts', target + '.tsx'].find(existsSync);
-      return file ? load(file) : original(specifier);
-    };
-    loaded._compile(ts.transpileModule(readFileSync(filename, 'utf8'), { compilerOptions: {
-      module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
-    } }).outputText, filename);
-    return loaded.exports;
-  };
-  const { SaleBoletaModal } = load(path.join(base, 'modules/sales/components/SaleBoletaModal.tsx'));
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
-  let tree;
-  await act(async () => { tree = TestRenderer.create(React.createElement(MemoryRouter, {}, React.createElement(QueryClientProvider, { client },
-    React.createElement(SaleBoletaModal, { sale: note, branchId: 'branch', onClose() {}, onPreview() {} }),
-  ))); });
-  const settle = async () => { for (let index = 0; index < 5; index++) await act(async () => new Promise(resolve => setTimeout(resolve, 5))); };
-  await settle();
-  t.after(() => { act(() => tree.unmount()); client.clear(); });
-  const button = label => tree.root.findAllByType('button').find(node => React.Children.toArray(node.props.children).includes(label));
-  return { tree, button, writes, settle, customer };
+  const ui = await mountSalesDialog(t, 'SaleBoletaModal', { sale: note, branchId: 'branch' }, { billingService });
+  return { ...ui, writes, customer };
 }
 
 test('a single confirmation from a sales note creates and sends its boleta with the existing recipient', async t => {
@@ -181,5 +187,71 @@ test('sales spanning multiple tax groups go to their billing detail without crea
   const { tree, button, writes } = await mountBoleta(t, { groups });
   assert.equal(button('Confirmar y emitir boleta'), undefined);
   assert.equal(tree.root.findByType('a').props.href, '/billing?saleId=sale');
+  assert.deepEqual(writes, []);
+});
+
+async function mountCreditNote(t, withSaleCancellationDraft = false) {
+  const original = {
+    ...document, branchId: 'branch', companyId: 'company', environment: 'beta',
+    issuer: { ...document.issuer, documentNumber: '20600000001' },
+  };
+  const draft = {
+    ...original, id: 'credit-note', documentType: 'NOTA_CREDITO', status: 'DRAFT', series: undefined,
+    originalDocumentId: original.id, originalDocumentType: original.documentType, reasonCode: '01',
+  };
+  let note = withSaleCancellationDraft ? { ...draft, cancelSaleOnAcceptance: true } : undefined;
+  const writes = [];
+  const billingService = { status: async () => ({
+    ready: true, environment: 'beta', issuerRuc: original.issuer.documentNumber,
+    creditNotes: { ready: true, cancellationReady: true, series: { BOLETA: 'BC01' } },
+  }) };
+  const creditNoteService = {
+    availability: async () => ({ original, items: [{ creditedQuantity: 0 }], notes: note ? [note] : [] }),
+    create: async data => {
+      writes.push(['create', data]);
+      note = { ...draft, cancelSaleOnAcceptance: data.cancelSaleOnAcceptance, reasonDescription: data.reason };
+      return note;
+    },
+    issue: async id => {
+      writes.push(['issue', id]);
+      note = { ...note, status: 'PENDING', series: 'BC01', number: 2 };
+      throw new Error('Tiempo de espera agotado');
+    },
+    check: async id => {
+      writes.push(['check', id]);
+      note = { ...note, status: 'ACCEPTED' };
+      return note;
+    },
+  };
+  const ui = await mountSalesDialog(t, 'SaleCreditNoteModal', { original }, { billingService, creditNoteService });
+  return { ...ui, writes };
+}
+
+test('one confirmation issues a credit note for the voucher only and recovers a pending result', async t => {
+  const { tree, button, writes, settle } = await mountCreditNote(t);
+  assert.deepEqual(writes, []);
+  assert.equal(button('Confirmar y emitir nota de crédito').props.disabled, true);
+  await act(async () => tree.root.findByType('textarea').props.onChange({ target: { value: ' El cliente pidió corregir los datos ' } }));
+  const confirm = button('Confirmar y emitir nota de crédito');
+  assert.equal(confirm.props.disabled, false);
+  await act(async () => { confirm.props.onClick(); confirm.props.onClick(); });
+  await settle();
+  assert.deepEqual(writes.map(([action]) => action), ['create', 'issue']);
+  const { requestId, ...input } = writes[0][1];
+  assert.match(requestId, /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/);
+  assert.deepEqual(input, {
+    originalDocumentId: document.id, returnType: 'CANCEL', cancelSaleOnAcceptance: false, reason: 'El cliente pidió corregir los datos',
+  });
+  assert.equal(button('Confirmar y emitir nota de crédito'), undefined);
+  await act(async () => button('Consultar estado').props.onClick());
+  await settle();
+  assert.deepEqual(writes[2], ['check', 'credit-note']);
+  assert.ok(button('Ver nota de crédito'));
+});
+
+test('a draft that reverses the sale cannot be submitted using the document-only shortcut', async t => {
+  const { tree, button, writes } = await mountCreditNote(t, true);
+  assert.equal(button('Confirmar y emitir nota de crédito'), undefined);
+  assert.equal(tree.root.findByType('a').props.href, `/billing?documentId=${document.id}`);
   assert.deepEqual(writes, []);
 });

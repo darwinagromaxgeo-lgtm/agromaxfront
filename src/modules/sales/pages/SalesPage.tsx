@@ -23,6 +23,8 @@ import type { BillingPrintDocument } from '../../billing/utils/printTypes';
 import { billingService } from '../../billing/services/billingService';
 import { SaleBillingBadge, SaleBillingDocuments } from '../components/SaleBillingDocuments';
 import { SaleBoletaModal } from '../components/SaleBoletaModal';
+import { SaleCreditNoteModal } from '../components/SaleCreditNoteModal';
+import type { BillingDocument } from '../../billing/types';
 import { billingBlocksCancellation, saleFiscalDocuments, saleUsesInternalNote, saleVoucherLabel, voucherExportRows } from '../utils/saleBilling';
 import toast from 'react-hot-toast';
 import * as XLSX from 'xlsx';
@@ -65,8 +67,9 @@ export function SalesPage() {
   const [showLoanModal, setShowLoanModal] = useState(false);
   const [viewingSale, setViewingSale] = useState<Sale | null>(null);
   const [boletaSale, setBoletaSale] = useState<{ sale: Sale; branchId: string } | null>(null);
+  const [creditOriginal, setCreditOriginal] = useState<BillingDocument | null>(null);
   const [notePreview, setNotePreview] = useState<BillingPrintDocument | null>(null);
-  useEffect(() => { setNotePreview(null); setViewingSale(null); setBoletaSale(null); setCancellingSale(null); }, [selectedBranch?.id]);
+  useEffect(() => { setNotePreview(null); setViewingSale(null); setBoletaSale(null); setCreditOriginal(null); setCancellingSale(null); }, [selectedBranch?.id]);
   const [viewingLoan, setViewingLoan] = useState<Loan | null>(null);
   const [returningLoan, setReturningLoan] = useState<Loan | null>(null);
   const [loanStatusFilter, setLoanStatusFilter] = useState('');
@@ -342,6 +345,8 @@ export function SalesPage() {
     </button>;
   };
   const viewingDocuments = viewingSale ? documentsForSale(viewingSale) : [];
+  const canOpenCreditNote = !!viewingSale && canManageSales && !viewingSale.isCancelled
+    && !viewingDocuments.some(document => document.cancelSaleOnAcceptance);
   const viewingAsNote = !!viewingSale && fiscalKnown && saleUsesInternalNote(viewingSale, viewingDocuments);
   const renderComprobante = (sale: Sale) => <SaleBillingBadge sale={sale} documents={documentsForSale(sale)} loading={!fiscalKnown && !salesBilling.isError} error={salesBilling.isError} />;
 
@@ -1036,7 +1041,7 @@ export function SalesPage() {
             </div>
 
             {!fiscalKnown ? <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-600">{salesBilling.isError ? 'Estado de comprobantes no disponible. Pulsa Actualizar.' : 'Consultando los comprobantes guardados…'}</p>
-              : viewingDocuments.length > 0 ? <SaleBillingDocuments documents={viewingDocuments} onPreview={setNotePreview} />
+              : viewingDocuments.length > 0 ? <SaleBillingDocuments documents={viewingDocuments} onPreview={setNotePreview} onCreditNote={canOpenCreditNote ? setCreditOriginal : undefined} />
                 : viewingSale.voucherType !== 'NONE' && !boletaAction(viewingSale) && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><p>Esta venta aún no tiene un comprobante emitido a SUNAT.</p>{canManageSales ? <a href={`/billing?saleId=${viewingSale.id}`} className="mt-2 inline-block font-semibold underline">Preparar comprobante en Facturación</a> : <p className="mt-2">Solicita la revisión del administrador.</p>}</div>}
 
             {viewingAsNote && <div className="flex flex-wrap justify-end gap-2">
@@ -1154,6 +1159,8 @@ export function SalesPage() {
 
       {boletaSale && boletaSale.branchId === selectedBranch?.id && <SaleBoletaModal key={`${boletaSale.branchId}:${boletaSale.sale.id}`}
         sale={boletaSale.sale} branchId={boletaSale.branchId} onClose={() => setBoletaSale(null)} onPreview={setNotePreview} />}
+      {creditOriginal && creditOriginal.branchId === selectedBranch?.id && <SaleCreditNoteModal key={creditOriginal.id}
+        original={creditOriginal} onClose={() => setCreditOriginal(null)} onPreview={setNotePreview} />}
       <BillingPreviewModal isOpen={!!notePreview} onClose={() => setNotePreview(null)} document={notePreview} />
 
       {/* Modal crear préstamo */}

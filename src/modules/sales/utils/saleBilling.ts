@@ -10,7 +10,7 @@ export const saleBillingStates: Record<BillingStatus, { label: string; color: st
   UNKNOWN: { label: 'Por verificar', color: 'bg-orange-50 text-orange-800' },
   DISCARDED: { label: 'Descartado', color: 'bg-gray-100 text-gray-500' },
 };
-export const billingReference = (document: BillingDocument) => document.series && document.number ? `${document.series}-${String(document.number).padStart(8, '0')}` : 'Sin numeración';
+export const billingReference = (document: Pick<BillingDocument, 'series' | 'number'>) => document.series && document.number ? `${document.series}-${String(document.number).padStart(8, '0')}` : 'Sin numeración';
 export const fiscalDocumentState = (document:BillingDocument) => document.cancelledByCreditNoteId ? {label:'Anulado por nota de crédito',color:'bg-gray-100 text-gray-600'} : saleBillingStates[document.status];
 export const saleFiscalDocuments = (documents: BillingDocument[], saleId: string) => documents.filter(document => document.saleId === saleId && document.status !== 'DISCARDED');
 export const activeFiscalDocuments = (documents: BillingDocument[]) => documents.filter(document => document.status !== 'DISCARDED' && !document.cancelledByCreditNoteId);
