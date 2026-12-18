@@ -7,7 +7,7 @@ import {
   Package, ShoppingCart, TrendingUp, TrendingDown, Users, Building2, Layers, ArrowLeftRight,
   LogOut, Menu, X, Wallet, CreditCard, BarChart3, FolderTree, Shield,
   ClipboardList, FileText, Bell, AlertTriangle, Clock, ScanLine, Ruler, ScrollText, Receipt, LayoutGrid,
-  PackageSearch, Landmark,
+  PackageSearch, Landmark, Truck,
 } from 'lucide-react';
 import type { AccountPayable } from '../types';
 import { BranchSelector } from './BranchSelector';
@@ -36,6 +36,7 @@ const navSections: NavSection[] = [
       { path: '/quotes', label: 'Cotizaciones', icon: ScrollText },
       { path: '/products', label: 'Productos', icon: Package },
       { path: '/purchases', label: 'Compras', icon: TrendingUp },
+      { path: '/despatch-guides', label: 'Guías de remisión', icon: Truck, roles: ['ADMIN'] },
       { path: '/sales', label: 'Ventas', icon: ShoppingCart },
       { path: '/stock', label: 'Stock', icon: ArrowLeftRight },
       { path: '/stock-requests', label: 'Entre Sucursales', icon: PackageSearch },

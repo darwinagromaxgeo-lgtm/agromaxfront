@@ -6,7 +6,7 @@ import { useUploadVoucher } from '../../accounts-payable/hooks/useAccountsPayabl
 import { ImageModal } from '../../../shared/components/ImageModal';
 import { Modal } from '../../../shared/components/Modal';
 import { useAuth } from '../../../app/providers/AuthProvider';
-import { ArrowLeft, ShoppingCart, Building2, CreditCard, Package, PackageCheck, Clock, CheckCircle2, AlertCircle, X, FileText, Calendar, Camera, ImageIcon, FolderOpen, Pencil, Trash2 } from 'lucide-react';
+import { ArrowLeft, ShoppingCart, Building2, CreditCard, Package, PackageCheck, Clock, CheckCircle2, AlertCircle, X, FileText, Calendar, Camera, ImageIcon, FolderOpen, Pencil, Trash2, Truck } from 'lucide-react';
 import type { Purchase, PurchaseItem, PurchaseReception, PurchaseReceptionItem, PurchaseReceptionStatus, AccountPayable } from '../../../shared/types';
 
 function pendingBonifications(purchase: Purchase) {
@@ -176,6 +176,12 @@ export function PurchaseDetailPage() {
           </span>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
+          {user?.role === 'ADMIN' && <WriteAccess><Link
+            to={`/purchases/${purchase.id}/despatch-guide`}
+            className="flex items-center gap-1.5 px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50 shadow-sm"
+          >
+            <Truck size={14} /> Guía de remisión
+          </Link></WriteAccess>}
           <WriteAccess><Link
             to={`/purchases/${purchase.id}/edit`}
             className="flex items-center gap-1.5 px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50 shadow-sm"

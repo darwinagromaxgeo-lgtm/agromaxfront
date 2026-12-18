@@ -12,6 +12,8 @@ const PurchasesPage = lazy(() => import('../../modules/purchases/pages/Purchases
 const NewPurchasePage = lazy(() => import('../../modules/purchases/pages/NewPurchasePage').then(m => ({ default: m.NewPurchasePage })));
 const PurchaseDetailPage = lazy(() => import('../../modules/purchases/pages/PurchaseDetailPage').then(m => ({ default: m.PurchaseDetailPage })));
 const PurchaseEditPage = lazy(() => import('../../modules/purchases/pages/PurchaseEditPage').then(m => ({ default: m.PurchaseEditPage })));
+const DespatchGuidesPage = lazy(() => import('../../modules/despatch-guides/pages/DespatchGuidesPage').then(m => ({ default: m.DespatchGuidesPage })));
+const NewDespatchGuidePage = lazy(() => import('../../modules/despatch-guides/pages/NewDespatchGuidePage').then(m => ({ default: m.NewDespatchGuidePage })));
 const SalesPage = lazy(() => import('../../modules/sales/pages/SalesPage').then(m => ({ default: m.SalesPage })));
 const StockPage = lazy(() => import('../../modules/stock/pages/StockPage').then(m => ({ default: m.StockPage })));
 const StockRequestsPage = lazy(() => import('../../modules/stock-requests/pages/StockRequestsPage').then(m => ({ default: m.StockRequestsPage })));
@@ -59,6 +61,8 @@ export function AppRoutes() {
         <Route path="purchases/new" element={<Suspense fallback={<Loading />}><NewPurchasePage /></Suspense>} />
         <Route path="purchases/:id" element={<Suspense fallback={<Loading />}><PurchaseDetailPage /></Suspense>} />
         <Route path="purchases/:id/edit" element={<Suspense fallback={<Loading />}><PurchaseEditPage /></Suspense>} />
+        <Route path="purchases/:id/despatch-guide" element={<ProtectedRoute roles={['ADMIN']}><Suspense fallback={<Loading />}><NewDespatchGuidePage /></Suspense></ProtectedRoute>} />
+        <Route path="despatch-guides" element={<ProtectedRoute roles={['ADMIN']}><Suspense fallback={<Loading />}><DespatchGuidesPage /></Suspense></ProtectedRoute>} />
         <Route path="pos" element={<Suspense fallback={<Loading />}><POSPage /></Suspense>} />
         <Route path="quotes" element={<Suspense fallback={<Loading />}><QuotesPage /></Suspense>} />
         <Route path="sales" element={<Suspense fallback={<Loading />}><SalesPage /></Suspense>} />
