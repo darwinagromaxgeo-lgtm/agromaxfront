@@ -1,11 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { readFileSync } from 'node:fs';
-import { Module } from 'node:module';
+import { existsSync, readFileSync } from 'node:fs';
+import { Module, createRequire } from 'node:module';
+import path from 'node:path';
+import React from 'react';
+import TestRenderer, { act } from 'react-test-renderer';
 import ts from 'typescript';
 import { loadTs } from './helpers/loadTs.mjs';
 
+const require = createRequire(import.meta.url);
 const { voucherExportRows, saleFiscalDocuments, billingBlocksCancellation } = loadTs(fileURLToPath(new URL('../src/modules/sales/utils/saleBilling.ts', import.meta.url)));
 const sale = { id: 'sale', voucherType: 'BOLETA', date: '2026-11-17T15:00:00Z', total: 2, isCredit: false, payments: [], clientId: 'client', items: [{ productId: 'product', companyId: 'company', quantity: 2, unitPrice: 1, subtotal: 2, productName: 'Producto histórico', taxType: 'GRAVADO', taxRate: .18 }] };
 const document = { id: 'cpe', saleId: 'sale', documentType: 'BOLETA', taxType: 'GRAVADO', status: 'ACCEPTED', series: 'BAG1', number: 2, total: 1, taxableAmount: .85, taxAmount: .15, exemptAmount: 0, unaffectedAmount: 0, issuer: { name: 'Emisor histórico' }, receiver: { name: 'Receptor histórico', documentNumber: '12345678' }, items: [{ description: 'Producto histórico', quantity: 1 }], sunatDescription: 'Aceptado con CDR 0' };
@@ -66,4 +70,116 @@ test('sales billing lookup batches IDs, paginates and reuses the existing authen
   assert.equal(result.length, 102); assert.equal(calls.length, 3);
   assert.deepEqual(calls.map(call => call.page), [1, 2, 1]);
   assert.equal(calls[2].saleIds, ids[50]);
+});
+
+async function mountBoleta(t, { resumeDraft = false, groups, timeoutOnce = false } = {}) {
+  const { QueryClient, QueryClientProvider } = require('@tanstack/react-query');
+  const { MemoryRouter } = require('react-router-dom');
+  const note = { ...sale, voucherType: 'NONE', branchId: 'branch', noteSeries: 'NV01', noteNumber: 10 };
+  const customer = { name: 'Cliente de prueba', documentType: 'DNI', documentNumber: '12345678' };
+  const draft = {
+    ...document, status: 'DRAFT', series: undefined, number: undefined, total: note.total, companyId: 'company', branchId: 'branch',
+    receiver: customer, issuer: { name: 'Emisor de prueba', documentNumber: '20600000001' }, paymentCondition: 'CONTADO', receiverRevision: 0,
+  };
+  const billingGroup = { companyId: 'company', companyName: draft.issuer.name, total: note.total, taxType: 'GRAVADO' };
+  const writes = [];
+  let saved = resumeDraft ? [{ ...draft, receiverRevision: 4 }] : [];
+  const billingService = {
+    status: async () => ({ ready: true, environment: 'beta', supportedDocumentTypes: ['BOLETA'], series: { BOLETA: 'B001' }, issuerRuc: draft.issuer.documentNumber }),
+    groups: async () => groups ?? [billingGroup],
+    forSales: async () => saved,
+    saleReceiver: async () => customer,
+    preview: async input => ({ ...draft, receiver: input.receiver }),
+    create: async input => {
+      writes.push(['create', input]);
+      const created = { ...draft, receiver: input.receiver };
+      saved = [created];
+      return created;
+    },
+    issue: async input => {
+      writes.push(['issue', input]);
+      saved = [{ ...saved[0], status: 'PENDING', series: 'B001', number: 5 }];
+      if (timeoutOnce) throw new Error('Tiempo de espera agotado');
+      return saved[0];
+    },
+    checkStatus: async id => {
+      writes.push(['check', id]);
+      saved = [{ ...saved[0], status: 'ACCEPTED' }];
+      return saved[0];
+    },
+  };
+  const base = fileURLToPath(new URL('../src/', import.meta.url));
+  const cache = new Map();
+  const load = filename => {
+    if (cache.has(filename)) return cache.get(filename).exports;
+    const loaded = new Module(filename); loaded.filename = filename; loaded.paths = Module._nodeModulePaths(path.dirname(filename)); cache.set(filename, loaded);
+    const original = loaded.require.bind(loaded);
+    loaded.require = specifier => {
+      if (!specifier.startsWith('.')) return original(specifier);
+      const target = path.resolve(path.dirname(filename), specifier);
+      if (target === path.join(base, 'app/providers/AuthProvider')) return { useAuth: () => ({ user: { role: 'ADMIN' }, selectedBranch: { id: 'branch' } }) };
+      if (target.endsWith('/billingService')) return { billingService };
+      if (target.endsWith('/lookupService')) return { lookupService: {} };
+      const file = [target + '.ts', target + '.tsx'].find(existsSync);
+      return file ? load(file) : original(specifier);
+    };
+    loaded._compile(ts.transpileModule(readFileSync(filename, 'utf8'), { compilerOptions: {
+      module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
+    } }).outputText, filename);
+    return loaded.exports;
+  };
+  const { SaleBoletaModal } = load(path.join(base, 'modules/sales/components/SaleBoletaModal.tsx'));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  let tree;
+  await act(async () => { tree = TestRenderer.create(React.createElement(MemoryRouter, {}, React.createElement(QueryClientProvider, { client },
+    React.createElement(SaleBoletaModal, { sale: note, branchId: 'branch', onClose() {}, onPreview() {} }),
+  ))); });
+  const settle = async () => { for (let index = 0; index < 5; index++) await act(async () => new Promise(resolve => setTimeout(resolve, 5))); };
+  await settle();
+  t.after(() => { act(() => tree.unmount()); client.clear(); });
+  const button = label => tree.root.findAllByType('button').find(node => React.Children.toArray(node.props.children).includes(label));
+  return { tree, button, writes, settle, customer };
+}
+
+test('a single confirmation from a sales note creates and sends its boleta with the existing recipient', async t => {
+  const { tree, button, writes, settle, customer } = await mountBoleta(t);
+  assert.deepEqual(writes, []);
+  assert.equal(tree.root.findByProps({ placeholder: 'Nombre del receptor' }).props.value, customer.name);
+  const confirm = button('Confirmar y emitir boleta');
+  assert.equal(confirm.props.disabled, false);
+  await act(async () => { confirm.props.onClick(); confirm.props.onClick(); });
+  await settle();
+  assert.deepEqual(writes, [
+    ['create', { saleId: sale.id, companyId: 'company', taxType: 'GRAVADO', documentType: 'BOLETA', receiver: { ...customer, address: undefined, email: undefined }, legacyTaxConfirmed: false }],
+    ['issue', { id: 'cpe', receiverRevision: 0 }],
+  ]);
+  assert.ok(button('Consultar estado SUNAT'));
+});
+
+test('an uncertain response offers status lookup without sending another boleta', async t => {
+  const { button, writes, settle } = await mountBoleta(t, { timeoutOnce: true });
+  await act(async () => button('Confirmar y emitir boleta').props.onClick());
+  await settle();
+  assert.equal(button('Confirmar y emitir boleta'), undefined);
+  await act(async () => button('Consultar estado SUNAT').props.onClick());
+  await settle();
+  assert.deepEqual(writes.map(([action]) => action), ['create', 'issue', 'check']);
+});
+
+test('an existing boleta draft is submitted with its reviewed receiver revision', async t => {
+  const { button, writes, settle } = await mountBoleta(t, { resumeDraft: true });
+  await act(async () => button('Confirmar y emitir boleta').props.onClick());
+  await settle();
+  assert.deepEqual(writes, [['issue', { id: 'cpe', receiverRevision: 4 }]]);
+});
+
+test('sales spanning multiple tax groups go to their billing detail without creating a document', async t => {
+  const groups = [
+    { companyId: 'company', taxType: 'GRAVADO', total: 1 },
+    { companyId: 'company', taxType: 'EXONERADO', total: 1 },
+  ];
+  const { tree, button, writes } = await mountBoleta(t, { groups });
+  assert.equal(button('Confirmar y emitir boleta'), undefined);
+  assert.equal(tree.root.findByType('a').props.href, '/billing?saleId=sale');
+  assert.deepEqual(writes, []);
 });

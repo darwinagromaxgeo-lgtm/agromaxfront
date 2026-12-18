@@ -22,6 +22,7 @@ import { BillingPreviewModal } from '../../billing/components/BillingPreviewModa
 import type { BillingPrintDocument } from '../../billing/utils/printTypes';
 import { billingService } from '../../billing/services/billingService';
 import { SaleBillingBadge, SaleBillingDocuments } from '../components/SaleBillingDocuments';
+import { SaleBoletaModal } from '../components/SaleBoletaModal';
 import { billingBlocksCancellation, saleFiscalDocuments, saleUsesInternalNote, saleVoucherLabel, voucherExportRows } from '../utils/saleBilling';
 import toast from 'react-hot-toast';
 import * as XLSX from 'xlsx';
@@ -63,8 +64,9 @@ export function SalesPage() {
   const [showModal, setShowModal] = useState(false);
   const [showLoanModal, setShowLoanModal] = useState(false);
   const [viewingSale, setViewingSale] = useState<Sale | null>(null);
+  const [boletaSale, setBoletaSale] = useState<{ sale: Sale; branchId: string } | null>(null);
   const [notePreview, setNotePreview] = useState<BillingPrintDocument | null>(null);
-  useEffect(() => { setNotePreview(null); setViewingSale(null); setCancellingSale(null); }, [selectedBranch?.id]);
+  useEffect(() => { setNotePreview(null); setViewingSale(null); setBoletaSale(null); setCancellingSale(null); }, [selectedBranch?.id]);
   const [viewingLoan, setViewingLoan] = useState<Loan | null>(null);
   const [returningLoan, setReturningLoan] = useState<Loan | null>(null);
   const [loanStatusFilter, setLoanStatusFilter] = useState('');
@@ -325,6 +327,20 @@ export function SalesPage() {
   const fiscalKnown = salesBilling.isSuccess;
   const documentsForSale = (sale: Sale) => saleFiscalDocuments(fiscalDocuments, sale.id);
   const canCancelSale = (sale: Sale) => canManageSales && fiscalKnown && !billingBlocksCancellation(documentsForSale(sale));
+  const boletaAction = (sale: Sale) => {
+    if (!canManageSales || !fiscalKnown || sale.isCancelled || sale.isCredit || !['NONE', 'BOLETA'].includes(sale.voucherType)) return null;
+    const documents = documentsForSale(sale);
+    if (documents.length === 0) return 'Emitir boleta';
+    return documents.length === 1 && documents[0].documentType === 'BOLETA' && documents[0].status === 'DRAFT' ? 'Continuar boleta' : null;
+  };
+  const renderBoletaAction = (sale: Sale) => {
+    const label = boletaAction(sale);
+    const branchId = selectedBranch?.id;
+    return label && branchId && <button type="button" onClick={event => { event.stopPropagation(); setBoletaSale({ sale, branchId }); }}
+      className="inline-flex items-center gap-1 rounded-lg bg-primary-50 px-2.5 py-1.5 text-xs font-semibold text-primary-700 hover:bg-primary-100">
+      <Receipt size={14} /> {label}
+    </button>;
+  };
   const viewingDocuments = viewingSale ? documentsForSale(viewingSale) : [];
   const viewingAsNote = !!viewingSale && fiscalKnown && saleUsesInternalNote(viewingSale, viewingDocuments);
   const renderComprobante = (sale: Sale) => <SaleBillingBadge sale={sale} documents={documentsForSale(sale)} loading={!fiscalKnown && !salesBilling.isError} error={salesBilling.isError} />;
@@ -452,8 +468,9 @@ export function SalesPage() {
     { key: 'voucherType', header: 'Comprobante / SUNAT', render: renderComprobante },
     { key: 'payment', header: 'Pago', render: (item: Sale) => item.isCancelled ? <span className="text-red-600 font-medium">Anulada</span> : getPaymentLabel(item) },
     { key: 'actions', header: '', render: (item: Sale) => (
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button onClick={(e) => { e.stopPropagation(); setViewingSale(item); }} className="text-primary-600 hover:text-primary-800 flex items-center gap-1 text-xs font-medium"><Eye size={15} /> Ver</button>
+        {renderBoletaAction(item)}
         {!item.isCancelled && canCancelSale(item) && (
           <WriteAccess><button onClick={(e) => { e.stopPropagation(); setCancellingSale(item); setCancelReason(''); }} className="text-red-500 hover:text-red-700 flex items-center gap-1 text-xs font-medium"><XCircle size={15} /> Anular</button></WriteAccess>
         )}
@@ -663,8 +680,9 @@ export function SalesPage() {
                       </div>
                       <span className={`font-bold text-base ${cancelled ? 'line-through text-gray-400' : 'text-gray-800'}`}>S/ {sale.total.toFixed(2)}</span>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button onClick={() => setViewingSale(sale)} className="flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-medium text-primary-600 bg-primary-50 hover:bg-primary-100 rounded-lg transition-colors"><Eye size={13} /> Ver detalle</button>
+                      {renderBoletaAction(sale)}
                       {!cancelled && canCancelSale(sale) && <WriteAccess><button onClick={() => { setCancellingSale(sale); setCancelReason(''); }} className="flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors"><XCircle size={13} /> Anular</button></WriteAccess>}
                     </div>
                   </div>
@@ -995,8 +1013,10 @@ export function SalesPage() {
                     {fiscalKnown ? saleVoucherLabel(viewingSale, viewingDocuments) : viewingSale.voucherType === 'BOLETA' ? 'Boleta' : viewingSale.voucherType === 'FACTURA' ? 'Factura' : 'Nota de venta'}
                   </span>
                 ) : (
-                  <div className="flex gap-1">
-                    {([['NONE', 'Nota de venta'], ['BOLETA', 'Boleta'], ['FACTURA', 'Factura']] as const).map(([val, label]) => (
+                  <div className="flex flex-wrap gap-1">
+                    {([['NONE', 'Nota de venta'], ['BOLETA', 'Boleta'], ['FACTURA', 'Factura']] as const)
+                      .filter(([type]) => type !== 'BOLETA' || !boletaAction(viewingSale))
+                      .map(([val, label]) => (
                       <WriteAccess key={val}><button key={val} type="button"
                         className={`px-2 py-1 rounded text-xs font-medium transition-colors ${viewingSale.voucherType === val ? (val === 'BOLETA' ? 'bg-primary-600 text-white' : val === 'FACTURA' ? 'bg-blue-600 text-white' : 'bg-gray-600 text-white') : 'bg-gray-200 text-gray-600 hover:bg-gray-300'}`}
                         disabled={updateVoucher.isPending}
@@ -1011,12 +1031,13 @@ export function SalesPage() {
                     ))}
                   </div>
                 )}
+                {boletaAction(viewingSale) && <div className="mt-2">{renderBoletaAction(viewingSale)}</div>}
               </div>
             </div>
 
             {!fiscalKnown ? <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-600">{salesBilling.isError ? 'Estado de comprobantes no disponible. Pulsa Actualizar.' : 'Consultando los comprobantes guardados…'}</p>
               : viewingDocuments.length > 0 ? <SaleBillingDocuments documents={viewingDocuments} onPreview={setNotePreview} />
-                : viewingSale.voucherType !== 'NONE' && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><p>Esta venta aún no tiene un comprobante emitido a SUNAT.</p>{canManageSales ? <a href={`/billing?saleId=${viewingSale.id}`} className="mt-2 inline-block font-semibold underline">Preparar comprobante en Facturación</a> : <p className="mt-2">Solicita la revisión del administrador.</p>}</div>}
+                : viewingSale.voucherType !== 'NONE' && !boletaAction(viewingSale) && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><p>Esta venta aún no tiene un comprobante emitido a SUNAT.</p>{canManageSales ? <a href={`/billing?saleId=${viewingSale.id}`} className="mt-2 inline-block font-semibold underline">Preparar comprobante en Facturación</a> : <p className="mt-2">Solicita la revisión del administrador.</p>}</div>}
 
             {viewingAsNote && <div className="flex flex-wrap justify-end gap-2">
               <button type="button" disabled={preparingNote} onClick={() => prepareNote(viewingSale, 'preview')} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-primary-200 bg-primary-50 text-primary-700 hover:bg-primary-100 text-sm font-medium"><Eye size={15} /> Nota de venta · A4 y ticket</button>
@@ -1131,6 +1152,8 @@ export function SalesPage() {
         )}
       </Modal>
 
+      {boletaSale && boletaSale.branchId === selectedBranch?.id && <SaleBoletaModal key={`${boletaSale.branchId}:${boletaSale.sale.id}`}
+        sale={boletaSale.sale} branchId={boletaSale.branchId} onClose={() => setBoletaSale(null)} onPreview={setNotePreview} />}
       <BillingPreviewModal isOpen={!!notePreview} onClose={() => setNotePreview(null)} document={notePreview} />
 
       {/* Modal crear préstamo */}
