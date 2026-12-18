@@ -8,5 +8,6 @@ export const creditService = {
   registerBatchPayment: (data: any) => api.post('/credits/payments/batch', data).then((r) => r.data.data),
   edit: (id: string, data: any) => api.patch(`/credits/${id}`, data).then((r) => r.data.data),
   editItems: (id: string, data: any) => api.patch(`/credits/${id}/items`, data).then((r) => r.data.data),
-  delete: (id: string) => api.delete(`/credits/${id}`).then((r) => r.data.data),
+  /** Anula el crédito y sus ventas vinculadas; el backend exige el motivo. */
+  delete: (id: string, reason: string) => api.delete(`/credits/${id}`, { data: { reason } }).then((r) => r.data.data),
 };

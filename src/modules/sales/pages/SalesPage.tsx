@@ -1,21 +1,19 @@
 import { WriteAccess, useAccountingReadOnly } from '../../../shared/components/WriteAccess';
 import React, { useState, useMemo, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSales, useCreateSale, useCancelSale, useUpdateVoucher } from '../hooks/useSales';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSales, useCancelSale } from '../hooks/useSales';
 import { saleService } from '../services/saleService';
 import { useLoans, useCreateLoan, useReturnLoanItems } from '../../loans/hooks/useLoans';
 import { useCompanies } from '../../companies/hooks/useCompanies';
 import { useProducts } from '../../products/hooks/useProducts';
 import { useClients } from '../../clients/hooks/useClients';
 import { usePriceTiers } from '../../price-tiers/hooks/usePriceTiers';
-import { usePaymentMethods } from '../../payment-methods/hooks/usePaymentMethods';
-import { stockService } from '../../stock/services/stockService';
 import { DataTable } from '../../../shared/components/DataTable';
 import { Modal } from '../../../shared/components/Modal';
 import { Pagination } from '../../../shared/components/Pagination';
 import { SearchableSelect } from '../../../shared/components/SearchableSelect';
-import { Receipt, Trash2, Eye, CalendarDays, HandshakeIcon, RotateCcw, XCircle, Copy, Download, User, Package, Building2, AlertCircle, CheckCircle2, Clock, Printer, RefreshCw } from 'lucide-react';
+import { Receipt, Trash2, Eye, CalendarDays, HandshakeIcon, RotateCcw, XCircle, Copy, Download, User, Package, Building2, AlertCircle, CheckCircle2, Clock, Printer, RefreshCw, ShoppingCart, FileText } from 'lucide-react';
 import { downloadSalePdf, openSalePdf } from '../utils/salePdf';
 import { saleNoteDocument } from '../utils/saleNoteDocument';
 import { BillingPreviewModal } from '../../billing/components/BillingPreviewModal';
@@ -28,7 +26,7 @@ import type { BillingDocument } from '../../billing/types';
 import { billingBlocksCancellation, saleFiscalDocuments, saleUsesInternalNote, saleVoucherLabel, voucherExportRows } from '../utils/saleBilling';
 import toast from 'react-hot-toast';
 import * as XLSX from 'xlsx';
-import type { Sale, Loan, Company, Product, ProductPrice, Client, PriceTier, PaymentMethod, Stock } from '../../../shared/types';
+import type { Sale, Loan, Company, Product, Client, PriceTier } from '../../../shared/types';
 import { useAuth } from '../../../app/providers/AuthProvider';
 
 function getMonthStart() {
@@ -40,14 +38,6 @@ function getToday() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
-
-interface PaymentSplit {
-  paymentMethodId: string;
-  amount: number;
-}
-
-// 'MIXED' and 'CREDIT' are special UI-only modes; any other string is a paymentMethod ID
-type PaymentMode = string; // paymentMethodId | 'MIXED' | 'CREDIT'
 
 export function SalesPage() {
   const { selectedBranch, user } = useAuth();
@@ -63,7 +53,6 @@ export function SalesPage() {
   const [companyFilter, setCompanyFilter] = useState('');
   const [startDate, setStartDate] = useState(getMonthStart);
   const [endDate, setEndDate] = useState(getToday);
-  const [showModal, setShowModal] = useState(false);
   const [showLoanModal, setShowLoanModal] = useState(false);
   const [viewingSale, setViewingSale] = useState<Sale | null>(null);
   const [boletaSale, setBoletaSale] = useState<{ sale: Sale; branchId: string } | null>(null);
@@ -74,57 +63,35 @@ export function SalesPage() {
   const [returningLoan, setReturningLoan] = useState<Loan | null>(null);
   const [loanStatusFilter, setLoanStatusFilter] = useState('');
 
-  const { data, isLoading } = useSales({ page, limit: 10, companyId: companyFilter || undefined, startDate, endDate });
-  const { data: boletasData, isLoading: boletasLoading } = useSales({ page: boletaPage, limit: 10, companyId: companyFilter || undefined, startDate, endDate, voucherType: 'BOLETA' });
-  const { data: facturasData, isLoading: facturasLoading } = useSales({ page: facturaPage, limit: 10, companyId: companyFilter || undefined, startDate, endDate, voucherType: 'FACTURA' });
-  const { data: loansData, isLoading: loansLoading } = useLoans({ page: loanPage, limit: 10, status: loanStatusFilter || undefined, startDate, endDate }, canManageSales);
+  // Cada pestaña consulta su lista solo cuando está abierta.
+  const { data, isLoading } = useSales({ page, limit: 10, companyId: companyFilter || undefined, startDate, endDate }, { enabled: activeTab === 'sales' });
+  const { data: boletasData, isLoading: boletasLoading } = useSales({ page: boletaPage, limit: 10, companyId: companyFilter || undefined, startDate, endDate, voucherType: 'BOLETA' }, { enabled: activeTab === 'boletas' });
+  const { data: facturasData, isLoading: facturasLoading } = useSales({ page: facturaPage, limit: 10, companyId: companyFilter || undefined, startDate, endDate, voucherType: 'FACTURA' }, { enabled: activeTab === 'facturas' });
+  const { data: loansData, isLoading: loansLoading } = useLoans({ page: loanPage, limit: 10, status: loanStatusFilter || undefined, startDate, endDate }, canManageSales && activeTab === 'loans');
   const { data: companies } = useCompanies();
-  const { data: productsData } = useProducts({ limit: 2000 });
+  // El catálogo solo hace falta para préstamos, ventas antiguas sin nombre/IGV guardado y las notas en PDF.
+  const { data: productsData } = useProducts({ limit: 2000 }, { enabled: activeTab !== 'sales' || showLoanModal || !!viewingSale, staleTime: 60_000 });
   const { data: clientsData } = useClients({ limit: 200 });
   const { data: priceTiers } = usePriceTiers();
-  const { data: paymentMethodsData } = usePaymentMethods();
-  const createSale = useCreateSale();
   const cancelSale = useCancelSale();
-  const updateVoucher = useUpdateVoucher();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const deepLinkSaleId = searchParams.get('saleId') || '';
+  // Enlace directo (p. ej. desde una cotización convertida): /sales?saleId=...
+  useEffect(() => {
+    if (!deepLinkSaleId) return;
+    let cancelled = false;
+    saleService.getById(deepLinkSaleId)
+      .then((sale: Sale) => { if (!cancelled && sale) setViewingSale(sale); })
+      .catch(() => { if (!cancelled) toast.error('No se encontró la venta en esta sucursal'); })
+      .finally(() => { if (!cancelled) setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('saleId'); return next; }, { replace: true }); });
+    return () => { cancelled = true; };
+  }, [deepLinkSaleId, setSearchParams]);
   const createLoan = useCreateLoan();
   const returnLoanItems = useReturnLoanItems();
 
   const activeCompanies: Company[] = (Array.isArray(companies) ? companies : []).filter((c: Company) => c.isActive);
-  const stockQueries = useQueries({
-    queries: activeCompanies.map((c) => ({
-      queryKey: ['stock', c.id],
-      queryFn: () => stockService.getByCompany(c.id, { limit: 9999 }),
-      staleTime: 60_000,
-    })),
-  });
-  const stockByCompany = useMemo(() => {
-    const map: Record<string, Set<string>> = {};
-    activeCompanies.forEach((c, i) => {
-      const raw = stockQueries[i]?.data;
-      const stocks: Stock[] = Array.isArray(raw) ? raw : (raw as any)?.data || [];
-      map[c.id] = new Set(stocks.filter(s => s.quantity > 0).map(s => s.productId));
-    });
-    return map;
-  }, [activeCompanies, stockQueries]);
-
-  const getProductsForCompany = (companyId: string): Product[] => {
-    if (!companyId) return products;
-    const productIds = stockByCompany[companyId];
-    if (!productIds) return products;
-    return products.filter((p: Product) => productIds.has(p.id));
-  };
-
-
   const [cancellingsale, setCancellingSale] = useState<Sale | null>(null);
   const [cancelReason, setCancelReason] = useState('');
-
-  const [form, setForm] = useState({
-    clientId: '',
-    voucherType: 'NONE' as string,
-    paymentMode: '' as PaymentMode, // paymentMethodId, 'MIXED', or 'CREDIT'
-    mixedPayments: [{ paymentMethodId: '', amount: 0 }] as PaymentSplit[],
-    items: [{ productId: '', companyId: '', quantity: 0, priceTier: '', unitPrice: 0, subtotal: 0 }],
-  });
 
   const [loanForm, setLoanForm] = useState({
     borrowerName: '',
@@ -133,114 +100,6 @@ export function SalesPage() {
   });
 
   const [returnForm, setReturnForm] = useState<{ items: { productId: string; companyId: string; quantity: number; max: number }[]; notes: string }>({ items: [], notes: '' });
-
-  const saleTotal = form.items.reduce((s, i) => s + i.subtotal, 0);
-  const isCredit = form.paymentMode === 'CREDIT';
-  const isMixed = form.paymentMode === 'MIXED';
-
-  // Sale form handlers
-  const openCreate = () => {
-    if (!canManageSales) { navigate('/pos'); return; }
-    const defaultMethodId = paymentMethods.length > 0 ? paymentMethods[0].id : '';
-    setForm({
-      clientId: '', voucherType: 'NONE', paymentMode: defaultMethodId,
-      mixedPayments: [{ paymentMethodId: '', amount: 0 }],
-      items: [{ productId: '', companyId: '', quantity: 0, priceTier: '', unitPrice: 0, subtotal: 0 }],
-    });
-    setShowModal(true);
-  };
-
-  const addItem = () => setForm(prev => ({ ...prev, items: [...prev.items, { productId: '', companyId: '', quantity: 0, priceTier: '', unitPrice: 0, subtotal: 0 }] }));
-  const removeItem = (idx: number) => setForm(prev => ({ ...prev, items: prev.items.filter((_, i) => i !== idx) }));
-
-  const getUnitPrice = (product: Product | undefined, tierId: string, companyId: string): number | undefined => {
-    if (!product?.prices?.length) return undefined;
-    const branchCompany = product.prices.find((p: ProductPrice) => p.priceTierId === tierId && p.branchId === selectedBranch?.id && p.companyId === companyId);
-    if (branchCompany) return branchCompany.price;
-    const branchGlobal = product.prices.find((p: ProductPrice) => p.priceTierId === tierId && p.branchId === selectedBranch?.id && !p.companyId);
-    if (branchGlobal) return branchGlobal.price;
-    const companyPrice = product.prices.find((p: ProductPrice) =>
-      p.priceTierId === tierId && p.companyId === companyId && !p.branchId,
-    );
-    if (companyPrice) return companyPrice.price;
-    const globalPrice = product.prices.find((p: ProductPrice) =>
-      p.priceTierId === tierId && !p.companyId && !p.branchId,
-    );
-    return globalPrice?.price;
-  };
-
-  const updateItem = (idx: number, field: string, value: any) => {
-    setForm(prev => {
-      const items = [...prev.items];
-      items[idx] = { ...items[idx], [field]: value };
-      if (field === 'companyId') {
-        const available = getProductsForCompany(value);
-        if (!available.find(p => p.id === items[idx].productId)) {
-          items[idx].productId = '';
-          items[idx].unitPrice = 0;
-          items[idx].subtotal = 0;
-        }
-      }
-      const item = items[idx];
-      if ((field === 'productId' || field === 'priceTier' || field === 'companyId') && item.productId && item.priceTier && item.companyId) {
-        const product = products.find((p: Product) => p.id === item.productId);
-        const price = getUnitPrice(product, item.priceTier, item.companyId);
-        if (price != null) items[idx].unitPrice = price;
-      }
-      items[idx].subtotal = items[idx].quantity * items[idx].unitPrice;
-      return { ...prev, items };
-    });
-  };
-
-  // Mixed payment split handlers
-  const addPaymentSplit = () => {
-    setForm(prev => {
-      const usedAmount = prev.mixedPayments.reduce((s, p) => s + p.amount, 0);
-      const remaining = Math.round((saleTotal - usedAmount) * 100) / 100;
-      return { ...prev, mixedPayments: [...prev.mixedPayments, { paymentMethodId: '', amount: Math.max(0, remaining) }] };
-    });
-  };
-
-  const removePaymentSplit = (idx: number) => {
-    setForm(prev => {
-      const mixedPayments = prev.mixedPayments.filter((_, i) => i !== idx);
-      if (mixedPayments.length === 1) {
-        mixedPayments[0] = { ...mixedPayments[0], amount: saleTotal };
-      }
-      return { ...prev, mixedPayments };
-    });
-  };
-
-  const updatePayment = (idx: number, field: 'paymentMethodId' | 'amount', value: any) => {
-    setForm(prev => {
-      const mixedPayments = [...prev.mixedPayments];
-      mixedPayments[idx] = { ...mixedPayments[idx], [field]: value };
-      return { ...prev, mixedPayments };
-    });
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const payload: any = {
-      clientId: form.clientId || undefined,
-      voucherType: form.voucherType,
-      isCredit,
-      items: form.items.map(({ subtotal, ...item }) => item),
-    };
-    if (!isCredit) {
-      if (isMixed) {
-        payload.payments = form.mixedPayments.map(p => ({
-          paymentMethodId: p.paymentMethodId,
-          amount: p.amount,
-        }));
-      } else {
-        // Single payment method — full total
-        payload.payments = [{ paymentMethodId: form.paymentMode, amount: Math.round(saleTotal * 100) / 100 }];
-      }
-    }
-    await createSale.mutateAsync(payload);
-    setShowModal(false);
-  };
 
   // Loan form handlers
   const openLoanCreate = () => {
@@ -304,7 +163,6 @@ export function SalesPage() {
   const products = productsData?.data || [];
   const clients = clientsData?.data || [];
   const tiers = Array.isArray(priceTiers) ? priceTiers : [];
-  const paymentMethods: PaymentMethod[] = Array.isArray(paymentMethodsData) ? paymentMethodsData.filter((m: PaymentMethod) => m.isActive) : [];
   const sales = data?.data || [];
   const total = data?.total || 0;
   const totalAmount = data?.totalAmount || 0;
@@ -464,16 +322,19 @@ export function SalesPage() {
     return <span className="text-primary-600">Efectivo</span>;
   };
 
+  // DataTable (compartido) fuerza una sola línea por celda: los textos largos se envuelven aquí.
+  const wrapCell = (content: React.ReactNode, width = 'max-w-[14rem]') => <div className={`whitespace-normal break-words ${width}`}>{content}</div>;
+  const showCompanyColumn = companyList.length > 1;
+  const companyColumn = { key: 'companyId', header: 'Empresa', render: (item: Sale) => wrapCell(getSaleCompanyName(item), 'max-w-[10rem]') };
   const salesColumns = [
     { key: 'date', header: 'Fecha', render: (item: Sale) => new Date(item.date).toLocaleDateString('es-PE') },
-    { key: 'companyId', header: 'Empresa', render: (item: Sale) => getSaleCompanyName(item) },
-    { key: 'clientId', header: 'Cliente', render: (item: Sale) => getSaleClientName(item) },
-    { key: 'items', header: 'Items', render: (item: Sale) => `${item.items.length} producto(s)` },
+    ...(showCompanyColumn ? [companyColumn] : []),
+    { key: 'clientId', header: 'Cliente', render: (item: Sale) => wrapCell(getSaleClientName(item)) },
     { key: 'total', header: 'Total', render: (item: Sale) => item.isCancelled ? <span className="line-through text-gray-400">S/ {item.total.toFixed(2)}</span> : `S/ ${item.total.toFixed(2)}` },
-    { key: 'voucherType', header: 'Comprobante / SUNAT', render: renderComprobante },
-    { key: 'payment', header: 'Pago', render: (item: Sale) => item.isCancelled ? <span className="text-red-600 font-medium">Anulada</span> : getPaymentLabel(item) },
+    { key: 'voucherType', header: 'Comprobante / SUNAT', render: (item: Sale) => wrapCell(renderComprobante(item), 'max-w-[13rem]') },
+    { key: 'payment', header: 'Pago', render: (item: Sale) => wrapCell(item.isCancelled ? <span className="text-red-600 font-medium">Anulada</span> : getPaymentLabel(item), 'max-w-[9rem]') },
     { key: 'actions', header: '', render: (item: Sale) => (
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex items-center gap-3">
         <button onClick={(e) => { e.stopPropagation(); setViewingSale(item); }} className="text-primary-600 hover:text-primary-800 flex items-center gap-1 text-xs font-medium"><Eye size={15} /> Ver</button>
         {renderBoletaAction(item)}
         {!item.isCancelled && canCancelSale(item) && (
@@ -485,10 +346,9 @@ export function SalesPage() {
 
   const voucherColumns = [
     { key: 'date', header: 'Fecha', render: (item: Sale) => new Date(item.date).toLocaleDateString('es-PE') },
-    { key: 'fiscal', header: 'Comprobante / SUNAT', render: renderComprobante },
-    { key: 'companyId', header: 'Empresa', render: (item: Sale) => getSaleCompanyName(item) },
-    { key: 'clientId', header: 'Cliente', render: (item: Sale) => getSaleClientName(item) },
-    { key: 'items', header: 'Items', render: (item: Sale) => `${item.items.length} producto(s)` },
+    { key: 'fiscal', header: 'Comprobante / SUNAT', render: (item: Sale) => wrapCell(renderComprobante(item), 'max-w-[13rem]') },
+    ...(showCompanyColumn ? [companyColumn] : []),
+    { key: 'clientId', header: 'Cliente', render: (item: Sale) => wrapCell(getSaleClientName(item)) },
     { key: 'baseAmount', header: 'Valor Venta', render: (item: Sale) => {
       const base = getSaleBaseAmount(item);
       return item.isCancelled ? <span className="line-through text-gray-400">S/ {base.toFixed(2)}</span> : `S/ ${base.toFixed(2)}`;
@@ -498,9 +358,9 @@ export function SalesPage() {
       return item.isCancelled ? <span className="line-through text-gray-400">S/ {igv.toFixed(2)}</span> : igv > 0 ? <span className="text-orange-600">S/ {igv.toFixed(2)}</span> : <span className="text-gray-400">S/ 0.00</span>;
     }},
     { key: 'total', header: 'Total', render: (item: Sale) => item.isCancelled ? <span className="line-through text-gray-400">S/ {item.total.toFixed(2)}</span> : <span className="font-medium">S/ {item.total.toFixed(2)}</span> },
-    { key: 'payment', header: 'Pago', render: (item: Sale) => item.isCancelled ? <span className="text-red-600 font-medium">Anulada</span> : getPaymentLabel(item) },
+    { key: 'payment', header: 'Pago', render: (item: Sale) => wrapCell(item.isCancelled ? <span className="text-red-600 font-medium">Anulada</span> : getPaymentLabel(item), 'max-w-[9rem]') },
     { key: 'actions', header: '', render: (item: Sale) => (
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-3">
         <button onClick={(e) => { e.stopPropagation(); setViewingSale(item); }} className="text-primary-600 hover:text-primary-800 flex items-center gap-1 text-xs font-medium"><Eye size={15} /> Ver</button>
         {!item.isCancelled && canCancelSale(item) && (
           <WriteAccess><button onClick={(e) => { e.stopPropagation(); setCancellingSale(item); setCancelReason(''); }} className="text-red-500 hover:text-red-700 flex items-center gap-1 text-xs font-medium"><XCircle size={15} /> Anular</button></WriteAccess>
@@ -534,27 +394,25 @@ export function SalesPage() {
     )},
   ];
 
-  const mixedSumValid = !isMixed || (
-    Math.round(form.mixedPayments.reduce((s, p) => s + p.amount, 0) * 100) / 100 === Math.round(saleTotal * 100) / 100
-  );
-  const paymentValid = isCredit || (form.paymentMode !== '' && (isMixed ? mixedSumValid : true));
-
   return (
     <div>
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
         <h1 className="text-2xl font-bold text-gray-800 flex items-center gap-2"><Receipt size={24} /> Ventas</h1>
-        <div className="flex flex-col sm:flex-row gap-2">
-          <button type="button" onClick={() => { void queryClient.invalidateQueries({ queryKey: ['sales'] }); void salesBilling.refetch(); }} className="flex items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm text-gray-700"><RefreshCw size={16} /> Actualizar</button>
-          {canManageSales && <WriteAccess><button onClick={openLoanCreate} className="flex items-center justify-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700">
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => { void queryClient.invalidateQueries({ queryKey: ['sales'] }); void salesBilling.refetch(); }} className="flex items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"><RefreshCw size={16} /> Actualizar</button>
+          {canManageSales && <WriteAccess><button onClick={openLoanCreate} className="flex items-center justify-center gap-2 px-4 py-2 border border-purple-300 text-purple-700 bg-white rounded-lg text-sm font-medium hover:bg-purple-50">
             <HandshakeIcon size={18} /> Préstamo
           </button></WriteAccess>}
+          {!readOnly && <button type="button" onClick={() => navigate('/pos')} className="flex flex-1 sm:flex-none items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg text-sm font-semibold hover:bg-primary-700 shadow-sm">
+            <ShoppingCart size={18} /> Nueva venta
+          </button>}
         </div>
       </div>
 
       {/* Filters */}
       {salesBilling.isError && <p role="alert" className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">No se pudieron consultar los comprobantes. Pulsa Actualizar para recuperar sus estados y archivos.</p>}
-      <div className="mb-4 flex flex-col gap-2">
-        {(activeTab === 'sales' || activeTab === 'boletas' || activeTab === 'facturas') && (
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        {(activeTab === 'sales' || activeTab === 'boletas' || activeTab === 'facturas') && companyList.length > 1 && (
           <select value={companyFilter} onChange={(e) => { setCompanyFilter(e.target.value); setPage(1); setBoletaPage(1); setFacturaPage(1); }} className="w-full sm:w-auto px-3 py-2 border rounded-lg text-sm">
             <option value="">Todas las empresas</option>
             {companyList.map((c: Company) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -568,10 +426,10 @@ export function SalesPage() {
             <option value="RETURNED">Devuelto</option>
           </select>
         )}
-        <div className="flex items-center gap-2 flex-wrap">
-          <input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); setPage(1); setBoletaPage(1); setFacturaPage(1); setLoanPage(1); }} className="flex-1 min-w-[130px] px-3 py-2 border rounded-lg text-sm" />
+        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+          <input type="date" aria-label="Desde" value={startDate} onChange={(e) => { setStartDate(e.target.value); setPage(1); setBoletaPage(1); setFacturaPage(1); setLoanPage(1); }} className="flex-1 sm:flex-none min-w-[130px] px-3 py-2 border rounded-lg text-sm" />
           <span className="text-gray-400 text-sm flex-shrink-0">—</span>
-          <input type="date" value={endDate} onChange={(e) => { setEndDate(e.target.value); setPage(1); setBoletaPage(1); setFacturaPage(1); setLoanPage(1); }} className="flex-1 min-w-[130px] px-3 py-2 border rounded-lg text-sm" />
+          <input type="date" aria-label="Hasta" value={endDate} onChange={(e) => { setEndDate(e.target.value); setPage(1); setBoletaPage(1); setFacturaPage(1); setLoanPage(1); }} className="flex-1 sm:flex-none min-w-[130px] px-3 py-2 border rounded-lg text-sm" />
           {(startDate !== getMonthStart() || endDate !== getToday()) && (
             <button onClick={() => { setStartDate(getMonthStart()); setEndDate(getToday()); setPage(1); setBoletaPage(1); setFacturaPage(1); setLoanPage(1); }} className="flex items-center gap-1 px-3 py-2 text-sm text-primary-700 bg-primary-50 border border-primary-200 rounded-lg hover:bg-primary-100 flex-shrink-0">
               <CalendarDays size={14} /> Este mes
@@ -813,176 +671,6 @@ export function SalesPage() {
         </>
       )}
 
-      {/* Modal crear venta */}
-      <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Nueva Venta" size="lg">
-        <form onSubmit={handleSubmit} className="space-y-5">
-          {/* Método de pago */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Método de pago</label>
-            {paymentMethods.length === 0 ? (
-              <div className="text-sm text-gray-400 py-2">Cargando métodos de pago...</div>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {paymentMethods.map((m: PaymentMethod) => (
-                  <button key={m.id} type="button" onClick={() => setForm({ ...form, paymentMode: m.id })}
-                    className={`px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ${form.paymentMode === m.id ? 'bg-primary-600 text-white border-primary-600' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'}`}>
-                    {m.name}
-                  </button>
-                ))}
-                <button type="button" onClick={() => setForm({ ...form, paymentMode: 'MIXED', mixedPayments: [{ paymentMethodId: '', amount: 0 }, { paymentMethodId: '', amount: 0 }] })}
-                  className={`px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ${isMixed ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'}`}>
-                  Mixto
-                </button>
-                <button type="button" onClick={() => setForm({ ...form, paymentMode: 'CREDIT' })}
-                  className={`px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ${isCredit ? 'bg-orange-500 text-white border-orange-500' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'}`}>
-                  Crédito
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Mixed payment split (solo si es Mixto) */}
-          {isMixed && (
-            <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-sm font-medium text-blue-800">Dividir pago</label>
-                <button type="button" onClick={addPaymentSplit} className="text-xs text-blue-600 hover:text-blue-800 font-medium">+ Agregar método</button>
-              </div>
-              <div className="space-y-2">
-                {form.mixedPayments.map((payment, idx) => (
-                  <div key={idx} className="flex items-center gap-2">
-                    <select
-                      value={payment.paymentMethodId}
-                      onChange={(e) => updatePayment(idx, 'paymentMethodId', e.target.value)}
-                      className="flex-1 px-3 py-2 border rounded-lg text-sm"
-                      required
-                    >
-                      <option value="">Seleccionar método...</option>
-                      {paymentMethods.map((m: PaymentMethod) => (
-                        <option key={m.id} value={m.id}>{m.name}</option>
-                      ))}
-                    </select>
-                    <div className="relative w-32">
-                      <span className="absolute left-2 top-1/2 -translate-y-1/2 text-sm text-gray-400">S/</span>
-                      <input
-                        type="number"
-                        min="0.01"
-                        step="0.01"
-                        value={payment.amount || ''}
-                        onChange={(e) => updatePayment(idx, 'amount', parseFloat(e.target.value) || 0)}
-                        className="w-full pl-7 pr-2 py-2 border rounded-lg text-sm"
-                        placeholder="0.00"
-                        required
-                      />
-                    </div>
-                    {form.mixedPayments.length > 2 && (
-                      <button type="button" onClick={() => removePaymentSplit(idx)} className="text-red-400 hover:text-red-600 p-1">
-                        <Trash2 size={16} />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-              {!mixedSumValid && saleTotal > 0 && (
-                <p className="text-xs text-red-500 mt-2">
-                  La suma (S/ {form.mixedPayments.reduce((s, p) => s + p.amount, 0).toFixed(2)}) debe ser igual al total (S/ {saleTotal.toFixed(2)})
-                </p>
-              )}
-            </div>
-          )}
-
-          {/* Cliente y Boleta */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="sm:col-span-2">
-              <label className="block text-sm font-medium text-gray-700 mb-1">Cliente {isCredit ? '(obligatorio)' : '(opcional)'}</label>
-              <select value={form.clientId} onChange={(e) => setForm({ ...form, clientId: e.target.value })} className="w-full px-3 py-2 border rounded-lg text-sm" required={isCredit}>
-                <option value="">Sin cliente</option>
-                {clients.map((c: Client) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Comprobante</label>
-              <div className="flex gap-1">
-                {[{ value: 'NONE', label: 'Nota de venta' }, { value: 'BOLETA', label: 'Boleta' }, { value: 'FACTURA', label: 'Factura' }].map(opt => (
-                  <button key={opt.value} type="button" onClick={() => setForm({ ...form, voucherType: opt.value })}
-                    className={`flex-1 py-1.5 rounded text-xs font-medium border transition-colors ${form.voucherType === opt.value
-                      ? opt.value === 'BOLETA' ? 'bg-primary-600 text-white border-primary-600' : opt.value === 'FACTURA' ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-600 text-white border-gray-600'
-                      : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'}`}>
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Items */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-sm font-medium text-gray-700">Productos</label>
-              <button type="button" onClick={addItem} className="text-sm text-primary-600 hover:text-primary-800 font-medium">+ Agregar producto</button>
-            </div>
-            <div className="space-y-3 max-h-72 overflow-y-auto">
-              {form.items.map((item, idx) => (
-                <div key={idx} className="bg-gray-50 rounded-lg p-3 relative">
-                  {form.items.length > 1 && (
-                    <button type="button" onClick={() => removeItem(idx)} className="absolute top-2 right-2 text-red-400 hover:text-red-600"><Trash2 size={14} /></button>
-                  )}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2">
-                    <div>
-                      <label className="block text-xs text-gray-500 mb-1">Empresa</label>
-                      <select value={item.companyId} onChange={(e) => updateItem(idx, 'companyId', e.target.value)} className="w-full px-2 py-1.5 border rounded text-sm bg-white" required>
-                        <option value="">Seleccionar...</option>
-                        {companyList.map((c: Company) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs text-gray-500 mb-1">Producto</label>
-                      <SearchableSelect
-                        options={getProductsForCompany(item.companyId).map((p: Product) => ({ value: p.id, label: p.name, sublabel: p.activeIngredient }))}
-                        value={item.productId}
-                        onChange={(v) => updateItem(idx, 'productId', v)}
-                        placeholder={item.companyId ? "Buscar producto o ingrediente..." : "Selecciona empresa primero"}
-                        required
-                      />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <div>
-                      <label className="block text-xs text-gray-500 mb-1">Rango precio</label>
-                      <select value={item.priceTier} onChange={(e) => updateItem(idx, 'priceTier', e.target.value)} className="w-full px-2 py-1.5 border rounded text-sm bg-white" required>
-                        <option value="">Seleccionar...</option>
-                        {tiers.map((t: PriceTier) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs text-gray-500 mb-1">Cantidad</label>
-                      <input type="number" min="0.01" step="0.01" value={item.quantity || ''} onChange={(e) => updateItem(idx, 'quantity', parseFloat(e.target.value) || 0)} className="w-full px-2 py-1.5 border rounded text-sm" required />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-gray-500 mb-1">Precio unit.</label>
-                      <input type="number" min="0.01" step="0.01" value={item.unitPrice || ''} onChange={(e) => updateItem(idx, 'unitPrice', parseFloat(e.target.value) || 0)} className="w-full px-2 py-1.5 border rounded text-sm" required />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-gray-500 mb-1">Subtotal</label>
-                      <div className="px-2 py-1.5 bg-white border rounded text-sm font-medium text-gray-700">S/ {item.subtotal.toFixed(2)}</div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Total y Submit */}
-          <div className="bg-primary-50 p-3 rounded-lg flex items-center justify-between">
-            <span className="text-sm font-medium text-primary-800">Total de la venta</span>
-            <span className="text-xl font-bold text-primary-700">S/ {saleTotal.toFixed(2)}</span>
-          </div>
-          <button type="submit" disabled={createSale.isPending || !paymentValid} className="w-full py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium disabled:opacity-50">
-            {createSale.isPending ? 'Registrando...' : 'Registrar Venta'}
-          </button>
-        </form>
-      </Modal>
-
       {/* Modal detalle de venta */}
       <Modal isOpen={!!viewingSale} onClose={() => setViewingSale(null)} title="Detalle de Venta" size="lg">
         {viewingSale && (
@@ -1013,36 +701,22 @@ export function SalesPage() {
               </div>
               <div className="bg-gray-50 rounded-lg p-3">
                 <span className="block text-xs text-gray-500 mb-1">Comprobante</span>
-                {readOnly || viewingSale.isCancelled || !fiscalKnown || viewingDocuments.length > 0 ? (
-                  <span className={`text-sm font-medium ${viewingSale.voucherType === 'BOLETA' ? 'text-primary-600' : viewingSale.voucherType === 'FACTURA' ? 'text-blue-600' : 'text-gray-500'}`}>
-                    {fiscalKnown ? saleVoucherLabel(viewingSale, viewingDocuments) : viewingSale.voucherType === 'BOLETA' ? 'Boleta' : viewingSale.voucherType === 'FACTURA' ? 'Factura' : 'Nota de venta'}
-                  </span>
-                ) : (
-                  <div className="flex flex-wrap gap-1">
-                    {([['NONE', 'Nota de venta'], ['BOLETA', 'Boleta'], ['FACTURA', 'Factura']] as const)
-                      .filter(([type]) => type !== 'BOLETA' || !boletaAction(viewingSale))
-                      .map(([val, label]) => (
-                      <WriteAccess key={val}><button key={val} type="button"
-                        className={`px-2 py-1 rounded text-xs font-medium transition-colors ${viewingSale.voucherType === val ? (val === 'BOLETA' ? 'bg-primary-600 text-white' : val === 'FACTURA' ? 'bg-blue-600 text-white' : 'bg-gray-600 text-white') : 'bg-gray-200 text-gray-600 hover:bg-gray-300'}`}
-                        disabled={updateVoucher.isPending}
-                        onClick={() => {
-                          if (viewingSale.voucherType !== val) {
-                            updateVoucher.mutate({ id: viewingSale.id, voucherType: val }, {
-                              onSuccess: () => setViewingSale({ ...viewingSale, voucherType: val }),
-                            });
-                          }
-                        }}
-                      >{label}</button></WriteAccess>
-                    ))}
-                  </div>
-                )}
+                {/* Solo lectura: el tipo se define al emitir el comprobante (Emitir boleta o Facturación). */}
+                <span className={`text-sm font-medium ${viewingSale.voucherType === 'BOLETA' ? 'text-primary-600' : viewingSale.voucherType === 'FACTURA' ? 'text-blue-600' : 'text-gray-500'}`}>
+                  {fiscalKnown ? saleVoucherLabel(viewingSale, viewingDocuments) : viewingSale.voucherType === 'BOLETA' ? 'Boleta' : viewingSale.voucherType === 'FACTURA' ? 'Factura' : 'Nota de venta'}
+                </span>
                 {boletaAction(viewingSale) && <div className="mt-2">{renderBoletaAction(viewingSale)}</div>}
+                {canManageSales && fiscalKnown && !viewingSale.isCancelled && viewingSale.voucherType === 'NONE' && viewingDocuments.length === 0 && (
+                  <button type="button" onClick={() => navigate(`/billing?saleId=${viewingSale.id}`)} className="mt-2 inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50">
+                    <FileText size={14} /> Emitir factura en Facturación
+                  </button>
+                )}
               </div>
             </div>
 
             {!fiscalKnown ? <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-600">{salesBilling.isError ? 'Estado de comprobantes no disponible. Pulsa Actualizar.' : 'Consultando los comprobantes guardados…'}</p>
               : viewingDocuments.length > 0 ? <SaleBillingDocuments documents={viewingDocuments} onPreview={setNotePreview} onCreditNote={canOpenCreditNote ? setCreditOriginal : undefined} />
-                : viewingSale.voucherType !== 'NONE' && !boletaAction(viewingSale) && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><p>Esta venta aún no tiene un comprobante emitido a SUNAT.</p>{canManageSales ? <a href={`/billing?saleId=${viewingSale.id}`} className="mt-2 inline-block font-semibold underline">Preparar comprobante en Facturación</a> : <p className="mt-2">Solicita la revisión del administrador.</p>}</div>}
+                : viewingSale.voucherType !== 'NONE' && !boletaAction(viewingSale) && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><p>Esta venta aún no tiene un comprobante emitido a SUNAT.</p>{canManageSales ? <button type="button" onClick={() => navigate(`/billing?saleId=${viewingSale.id}`)} className="mt-2 inline-block font-semibold underline">Preparar comprobante en Facturación</button> : <p className="mt-2">Solicita la revisión del administrador.</p>}</div>}
 
             {viewingAsNote && <div className="flex flex-wrap justify-end gap-2">
               <button type="button" disabled={preparingNote} onClick={() => prepareNote(viewingSale, 'preview')} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-primary-200 bg-primary-50 text-primary-700 hover:bg-primary-100 text-sm font-medium"><Eye size={15} /> Nota de venta · A4 y ticket</button>
@@ -1078,7 +752,7 @@ export function SalesPage() {
                       {viewingSale.payments.map((payment, idx) => (
                         <tr key={idx}>
                           <td className="px-3 py-2 font-medium">{payment.paymentMethodName}</td>
-                          <td className="px-3 py-2 text-right text-primary-600 font-medium">S/ {payment.amount.toFixed(2)}</td>
+                          <td className="px-3 py-2 text-right text-primary-600 font-medium whitespace-nowrap">S/ {payment.amount.toFixed(2)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1090,15 +764,15 @@ export function SalesPage() {
             {/* Productos */}
             <div>
               <h3 className="text-sm font-medium text-gray-700 mb-2">Productos ({viewingSale.items.length})</h3>
-              <div className="border rounded-lg overflow-hidden">
+              <div className="border rounded-lg overflow-x-auto">
                 <table className="min-w-full divide-y divide-gray-200 text-sm">
                   <thead className="bg-gray-50">
                     <tr>
                       <th className="px-3 py-2 text-left text-xs font-medium text-gray-500">Producto</th>
-                      <th className="px-3 py-2 text-left text-xs font-medium text-gray-500">Empresa</th>
+                      <th className="hidden sm:table-cell px-3 py-2 text-left text-xs font-medium text-gray-500">Empresa</th>
                       <th className="px-3 py-2 text-right text-xs font-medium text-gray-500">Cant.</th>
-                      <th className="px-3 py-2 text-right text-xs font-medium text-gray-500">P. Unit.</th>
-                      <th className="px-3 py-2 text-right text-xs font-medium text-gray-500">IGV Unit.</th>
+                      <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 whitespace-nowrap">P. Unit.</th>
+                      <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 whitespace-nowrap" title="Valor unitario sin IGV, calculado del precio de venta">V. unit. sin IGV</th>
                       <th className="px-3 py-2 text-right text-xs font-medium text-gray-500">Subtotal</th>
                     </tr>
                   </thead>
@@ -1108,38 +782,31 @@ export function SalesPage() {
                       const company = companyMap.get(item.companyId);
                       const tier = tiers.find((t: PriceTier) => t.id === item.priceTier);
                       const taxType = item.taxType || product?.taxType || 'GRAVADO';
-                      const sunatTier = tiers.find((t: PriceTier) => t.name === 'PRECIO SUNAT');
-                      const sunatPrice = sunatTier ? product?.prices?.find((p: ProductPrice) => p.priceTierId === sunatTier.id)?.price : undefined;
-                      const precioVenta = sunatPrice != null
-                        ? (taxType === 'GRAVADO' ? sunatPrice / 1.18 : sunatPrice)
-                        : null;
+                      const unitValue = taxType === 'GRAVADO' ? item.unitPrice / (1 + (item.taxRate ?? 0.18)) : item.unitPrice;
                       return (
                         <tr key={idx}>
                           <td className="px-3 py-2">
                             <div className="font-medium">{item.productName || product?.name || item.productId}</div>
                             {tier && <div className="text-xs text-gray-400">{tier.name}</div>}
                           </td>
-                          <td className="px-3 py-2 text-gray-600">{company?.name || 'N/A'}</td>
+                          <td className="hidden sm:table-cell px-3 py-2 text-gray-600">{company?.name || 'N/A'}</td>
                           <td className="px-3 py-2 text-right">{item.quantity}</td>
-                          <td className="px-3 py-2 text-right">S/ {item.unitPrice.toFixed(2)}</td>
-                          <td className="px-3 py-2 text-right">
-                            {precioVenta != null ? (
-                              <span className="inline-flex items-center gap-1">
-                                S/ {precioVenta.toFixed(8)}
-                                <button
-                                  type="button"
-                                  onClick={() => { navigator.clipboard.writeText(precioVenta.toFixed(8)); toast.success('Precio copiado'); }}
-                                  className="text-gray-400 hover:text-gray-600 transition-colors"
-                                  title="Copiar precio"
-                                >
-                                  <Copy size={13} />
-                                </button>
-                              </span>
-                            ) : (
-                              <span className="text-gray-400">-</span>
-                            )}
+                          <td className="px-3 py-2 text-right whitespace-nowrap">S/ {item.unitPrice.toFixed(2)}</td>
+                          <td className="px-3 py-2 text-right whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1" title={taxType === 'GRAVADO' ? `S/ ${unitValue.toFixed(6)}` : 'Sin IGV'}>
+                              S/ {unitValue.toFixed(2)}
+                              <button
+                                type="button"
+                                onClick={() => { void navigator.clipboard?.writeText(unitValue.toFixed(6)).then(() => toast.success('Valor unitario copiado'), () => toast.error('No se pudo copiar')); }}
+                                className="p-1 text-gray-400 hover:text-gray-600 transition-colors"
+                                aria-label="Copiar valor unitario sin IGV"
+                                title="Copiar valor unitario sin IGV (6 decimales)"
+                              >
+                                <Copy size={13} />
+                              </button>
+                            </span>
                           </td>
-                          <td className="px-3 py-2 text-right font-medium">S/ {item.subtotal.toFixed(2)}</td>
+                          <td className="px-3 py-2 text-right font-medium whitespace-nowrap">S/ {item.subtotal.toFixed(2)}</td>
                         </tr>
                       );
                     })}

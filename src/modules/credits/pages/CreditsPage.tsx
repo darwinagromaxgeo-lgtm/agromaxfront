@@ -9,7 +9,7 @@ import { EditCreditItemsModal } from '../components/EditCreditItemsModal';
 import { ExportClientStatementButton } from '../components/ExportClientStatementButton';
 import { downloadCreditsDetailedPdf } from '../utils/creditsPdf';
 import { creditService } from '../services/creditService';
-import { CreditCard, DollarSign, Edit2, Trash2, ChevronDown, ChevronRight, Search, User, Eye, ShoppingBag, FileDown, Loader2 } from 'lucide-react';
+import { CreditCard, DollarSign, Edit2, Ban, ChevronDown, ChevronRight, Search, User, Eye, ShoppingBag, FileDown, Loader2, History } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import type { CreditAccount, Client } from '../../../shared/types';
@@ -51,6 +51,8 @@ export function CreditsPage() {
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [selectedCredit, setSelectedCredit] = useState<CreditAccount | null>(null);
   const [pdfLoadingId, setPdfLoadingId] = useState<string | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleteTouched, setDeleteTouched] = useState(false);
 
   const {
     data: detailCredit,
@@ -137,13 +139,25 @@ export function CreditsPage() {
   };
   const openDelete = (credit: CreditAccount) => {
     setSelectedCredit(credit);
+    setDeleteReason('');
+    setDeleteTouched(false);
     setShowDeleteModal(true);
   };
 
+  const deleteReasonError = deleteReason.trim().length < 5 ? 'Escribe el motivo (mínimo 5 caracteres).' : '';
   const handleDelete = async () => {
-    await deleteCreditMutation.mutateAsync(selectedCredit!.id);
-    setShowDeleteModal(false);
+    setDeleteTouched(true);
+    if (!selectedCredit || deleteReasonError) return;
+    try {
+      await deleteCreditMutation.mutateAsync({ creditId: selectedCredit.id, reason: deleteReason.trim() });
+      setShowDeleteModal(false);
+    } catch { /* el hook ya muestra el error */ }
   };
+
+  const receivable = useMemo(() => {
+    const open = credits.filter(c => c.status === 'PENDING' || c.status === 'PARTIAL');
+    return { amount: open.reduce((sum, c) => sum + c.pendingAmount, 0), clients: new Set(open.map(c => c.clientId)).size };
+  }, [credits]);
 
   const handleDownloadCreditPdf = async (credit: CreditAccount) => {
     setPdfLoadingId(credit.id);
@@ -163,7 +177,7 @@ export function CreditsPage() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
             <CreditCard size={24} /> Créditos
@@ -172,6 +186,13 @@ export function CreditsPage() {
             Cuentas por cobrar de <span className="font-medium text-gray-700">{selectedBranch?.name || 'la sucursal activa'}</span>
           </p>
         </div>
+        {!isLoading && statusFilter !== 'PAID' && statusFilter !== 'CANCELLED' && (
+          <div className="rounded-xl border border-red-100 bg-red-50 px-4 py-2.5 sm:text-right">
+            <div className="text-xs font-medium text-red-700">Total por cobrar</div>
+            <div className="text-xl font-bold text-red-700">S/ {receivable.amount.toFixed(2)}</div>
+            <div className="text-xs text-red-600">{receivable.clients} {receivable.clients === 1 ? 'cliente' : 'clientes'} con saldo pendiente</div>
+          </div>
+        )}
       </div>
 
       <div className="mb-4 flex flex-wrap gap-3 items-center">
@@ -227,7 +248,7 @@ export function CreditsPage() {
                     role="button" tabIndex={0}
                     onClick={() => toggleExpanded(group.clientId)}
                     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleExpanded(group.clientId); } }}
-                    className="w-full px-4 py-3.5 flex items-center gap-3 hover:bg-gray-50 transition-colors text-left cursor-pointer"
+                    className="w-full px-4 py-3.5 flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2 hover:bg-gray-50 transition-colors text-left cursor-pointer"
                   >
                     <div className="text-gray-400 flex-shrink-0">
                       {isOpen ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
@@ -237,7 +258,7 @@ export function CreditsPage() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-medium text-gray-800 truncate">{group.clientName}</span>
+                        <span className="font-medium text-gray-800 break-words sm:truncate">{group.clientName}</span>
                         <span className={`px-2 py-0.5 rounded-full text-xs font-medium flex-shrink-0 ${st.class}`}>{st.label}</span>
                       </div>
                       <div className="flex items-center gap-2 mt-0.5 text-xs text-gray-500 flex-wrap">
@@ -248,21 +269,22 @@ export function CreditsPage() {
                       </div>
                     </div>
                     {/* Actions — stop propagation */}
-                    <div className="flex items-center gap-2 flex-shrink-0" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex w-full sm:w-auto items-center justify-end gap-2 flex-shrink-0" onClick={(e) => e.stopPropagation()}>
                       {group.pendingAmount > 0 && (
                         <WriteAccess excludeRoles={['VENDEDOR']}><button
                           onClick={() => openBatchForGroup(group)}
-                          className="flex items-center gap-1 px-2.5 py-1.5 bg-primary-600 text-white text-xs font-semibold rounded-lg hover:bg-primary-700 transition-colors"
+                          className="flex items-center gap-1 px-3 py-2 sm:px-2.5 sm:py-1.5 bg-primary-600 text-white text-xs font-semibold rounded-lg hover:bg-primary-700 transition-colors"
                         >
                           <DollarSign size={13} /> Registrar abono
                         </button></WriteAccess>
                       )}
                       <button
                         onClick={() => navigate(`/credits/client/${group.clientId}`)}
-                        className="text-xs text-blue-600 hover:text-blue-800 hidden sm:inline"
+                        className="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 sm:p-0 text-xs font-medium text-blue-600 hover:text-blue-800 hover:bg-blue-50 sm:hover:bg-transparent"
                         title="Ver histórico del cliente"
+                        aria-label={`Ver histórico de ${group.clientName}`}
                       >
-                        Histórico
+                        <History size={16} className="sm:hidden" /> <span className="hidden sm:inline">Histórico</span>
                       </button>
                       {(() => {
                         const c = clientMap.get(group.clientId);
@@ -304,17 +326,17 @@ export function CreditsPage() {
                                 </div>
                               </div>
                               <div className="flex gap-2">
-                                <button title="Ver detalle" onClick={() => openDetail(c)} className="flex-1 flex items-center justify-center gap-1 py-1.5 text-xs bg-primary-50 text-primary-700 hover:bg-primary-100 rounded-md font-medium transition-colors">
+                                <button title="Ver detalle" onClick={() => openDetail(c)} className="flex-1 flex items-center justify-center gap-1 py-2 text-xs bg-primary-50 text-primary-700 hover:bg-primary-100 rounded-md font-medium transition-colors">
                                   <Eye size={12} /> Ver
                                 </button>
-                                <button title="Descargar PDF detallado" onClick={() => handleDownloadCreditPdf(c)} disabled={pdfLoadingId === c.id} className="px-2.5 py-1.5 text-gray-500 hover:text-primary-600 bg-gray-50 hover:bg-gray-100 rounded-md disabled:opacity-50 transition-colors">
+                                <button title="Descargar PDF detallado" onClick={() => handleDownloadCreditPdf(c)} disabled={pdfLoadingId === c.id} aria-label="Descargar PDF detallado" className="px-3 py-2 text-gray-500 hover:text-primary-600 bg-gray-50 hover:bg-gray-100 rounded-md disabled:opacity-50 transition-colors">
                                   {pdfLoadingId === c.id ? <Loader2 size={13} className="animate-spin" /> : <FileDown size={13} />}
                                 </button>
-                                <WriteAccess excludeRoles={['VENDEDOR']}><button title="Editar crédito" disabled={c.status === 'CANCELLED'} onClick={() => openEdit(c)} className="px-2.5 py-1.5 text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-md transition-colors">
-                                  <Edit2 size={13} />
+                                <WriteAccess excludeRoles={['VENDEDOR']}><button title="Editar crédito" aria-label="Editar crédito" disabled={c.status === 'CANCELLED'} onClick={() => openEdit(c)} className="px-3 py-2 text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-md transition-colors disabled:opacity-40">
+                                  <Edit2 size={14} />
                                 </button></WriteAccess>
-                                <WriteAccess excludeRoles={['VENDEDOR']}><button title="Eliminar crédito" disabled={c.status === 'CANCELLED'} onClick={() => openDelete(c)} className="px-2.5 py-1.5 text-red-600 bg-red-50 hover:bg-red-100 rounded-md transition-colors">
-                                  <Trash2 size={13} />
+                                <WriteAccess excludeRoles={['VENDEDOR']}><button title="Anular crédito y sus ventas" aria-label="Anular crédito y sus ventas" disabled={c.status === 'CANCELLED'} onClick={() => openDelete(c)} className="px-3 py-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-md transition-colors disabled:opacity-40">
+                                  <Ban size={14} />
                                 </button></WriteAccess>
                               </div>
                             </div>
@@ -354,7 +376,7 @@ export function CreditsPage() {
                                         {pdfLoadingId === c.id ? <Loader2 size={13} className="animate-spin" /> : <FileDown size={13} />}
                                       </button>
                                       <WriteAccess excludeRoles={['VENDEDOR']}><button title="Editar crédito" disabled={c.status === 'CANCELLED'} onClick={() => openEdit(c)} className="text-blue-600 hover:text-blue-800"><Edit2 size={13} /></button></WriteAccess>
-                                      <WriteAccess excludeRoles={['VENDEDOR']}><button title="Eliminar crédito" disabled={c.status === 'CANCELLED'} onClick={() => openDelete(c)} className="text-red-600 hover:text-red-800"><Trash2 size={13} /></button></WriteAccess>
+                                      <WriteAccess excludeRoles={['VENDEDOR']}><button title="Anular crédito y sus ventas" aria-label="Anular crédito y sus ventas" disabled={c.status === 'CANCELLED'} onClick={() => openDelete(c)} className="text-red-600 hover:text-red-800 disabled:opacity-40"><Ban size={13} /></button></WriteAccess>
                                     </div>
                                   </td>
                                 </tr>
@@ -424,12 +446,12 @@ export function CreditsPage() {
                     <div className="text-xs font-medium text-gray-500 mb-2 flex items-center gap-1">
                       <ShoppingBag size={12} /> Venta {sIdx + 1} — {new Date(sale.date).toLocaleDateString('es-PE')} · S/ {sale.total.toFixed(2)}
                     </div>
-                    <div className="border border-gray-200 rounded overflow-hidden bg-white">
+                    <div className="border border-gray-200 rounded overflow-x-auto bg-white">
                       <table className="min-w-full divide-y divide-gray-200 text-sm">
                         <thead className="bg-gray-100">
                           <tr>
                             <th className="px-3 py-1.5 text-left text-xs font-medium text-gray-500">Producto</th>
-                            <th className="px-3 py-1.5 text-left text-xs font-medium text-gray-500">Empresa</th>
+                            <th className="hidden sm:table-cell px-3 py-1.5 text-left text-xs font-medium text-gray-500">Empresa</th>
                             <th className="px-3 py-1.5 text-right text-xs font-medium text-gray-500">Cant.</th>
                             <th className="px-3 py-1.5 text-right text-xs font-medium text-gray-500">P. Unit.</th>
                             <th className="px-3 py-1.5 text-right text-xs font-medium text-gray-500">Subtotal</th>
@@ -439,10 +461,10 @@ export function CreditsPage() {
                           {sale.items.map((item: any, idx: number) => (
                             <tr key={idx}>
                               <td className="px-3 py-1.5 font-medium">{item.productName}</td>
-                              <td className="px-3 py-1.5 text-gray-600">{item.companyName}</td>
+                              <td className="hidden sm:table-cell px-3 py-1.5 text-gray-600">{item.companyName}</td>
                               <td className="px-3 py-1.5 text-right">{item.quantity}</td>
-                              <td className="px-3 py-1.5 text-right">S/ {item.unitPrice.toFixed(2)}</td>
-                              <td className="px-3 py-1.5 text-right font-medium">S/ {item.subtotal.toFixed(2)}</td>
+                              <td className="px-3 py-1.5 text-right whitespace-nowrap">S/ {item.unitPrice.toFixed(2)}</td>
+                              <td className="px-3 py-1.5 text-right font-medium whitespace-nowrap">S/ {item.subtotal.toFixed(2)}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -485,21 +507,43 @@ export function CreditsPage() {
         onClose={() => setShowEditModal(false)}
       />
 
-      <Modal isOpen={showDeleteModal} onClose={() => setShowDeleteModal(false)} title="Eliminar Crédito">
+      <Modal isOpen={showDeleteModal} onClose={() => { if (!deleteCreditMutation.isPending) setShowDeleteModal(false); }} title="Anular crédito y sus ventas">
         <div className="space-y-4">
-          <div className="bg-red-50 p-3 rounded-lg text-sm text-red-800">
-            <p className="font-medium">¿Estás seguro de eliminar este crédito?</p>
-            <p className="mt-1">Esta acción no se puede deshacer.</p>
+          <div className="bg-red-50 border border-red-200 p-3 rounded-lg text-sm text-red-900">
+            <p className="font-semibold">Esto anula toda la cuenta, no solo el saldo:</p>
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              <li>{selectedCredit?.saleIds?.length === 1 ? 'Se anula la venta vinculada' : `Se anulan ${selectedCredit?.saleIds?.length ? `las ${selectedCredit.saleIds.length}` : 'las'} ventas vinculadas`} a este crédito.</li>
+              <li>Los productos de esas ventas vuelven al stock.</li>
+              {(selectedCredit?.paidAmount ?? 0) > 0 && <li>Los abonos ya cobrados (S/ {selectedCredit?.paidAmount.toFixed(2)}) se retiran de Caja.</li>}
+              <li>La cuenta deja de aparecer en Créditos. No se puede deshacer.</li>
+            </ul>
+            <p className="mt-2 text-xs">Si una venta ya tiene un comprobante enviado a SUNAT, la anulación se bloquea.</p>
           </div>
-          <div className="bg-gray-50 p-3 rounded-lg text-sm">
+          <div className="bg-gray-50 p-3 rounded-lg text-sm space-y-0.5">
             <div>Cliente: <span className="font-medium">{selectedCredit ? getClientName(selectedCredit.clientId) : ''}</span></div>
+            {selectedCredit?.name && <div>Cuenta: <span className="font-medium">{selectedCredit.name}</span></div>}
             <div>Total: <span className="font-medium">S/ {selectedCredit?.totalAmount.toFixed(2)}</span></div>
             <div>Pagado: <span className="text-primary-600">S/ {selectedCredit?.paidAmount.toFixed(2)}</span></div>
             <div>Pendiente: <span className="text-red-600 font-medium">S/ {selectedCredit?.pendingAmount.toFixed(2)}</span></div>
           </div>
+          <label className="block text-sm font-medium text-gray-700">
+            Motivo de la anulación <span className="text-red-600">*</span>
+            <textarea
+              value={deleteReason}
+              onChange={(e) => setDeleteReason(e.target.value)}
+              onBlur={() => setDeleteTouched(true)}
+              rows={2}
+              maxLength={500}
+              placeholder="Ej.: venta registrada al cliente equivocado"
+              aria-invalid={deleteTouched && !!deleteReasonError}
+              className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-normal focus:outline-none focus:ring-2 focus:ring-red-400"
+            />
+            <span className="mt-1 block text-xs font-normal text-gray-500">Quedará registrado en las ventas anuladas y en Caja.</span>
+            {deleteTouched && deleteReasonError && <span role="alert" className="mt-1 block text-xs font-medium text-red-600">{deleteReasonError}</span>}
+          </label>
           <div className="flex gap-3">
-            <button onClick={() => setShowDeleteModal(false)} className="flex-1 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">Cancelar</button>
-            <button onClick={handleDelete} disabled={deleteCreditMutation.isPending} className="flex-1 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed">{deleteCreditMutation.isPending ? 'Eliminando...' : 'Eliminar'}</button>
+            <button onClick={() => setShowDeleteModal(false)} disabled={deleteCreditMutation.isPending} className="flex-1 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">Cancelar</button>
+            <button onClick={handleDelete} disabled={deleteCreditMutation.isPending || (deleteTouched && !!deleteReasonError)} className="flex-1 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed">{deleteCreditMutation.isPending ? 'Anulando…' : 'Anular crédito y ventas'}</button>
           </div>
         </div>
       </Modal>

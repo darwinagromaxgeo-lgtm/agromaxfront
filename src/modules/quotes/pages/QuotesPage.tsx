@@ -10,10 +10,12 @@ import { useClients } from '../../clients/hooks/useClients';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { DataTable } from '../../../shared/components/DataTable';
 import { Pagination } from '../../../shared/components/Pagination';
+import { Modal } from '../../../shared/components/Modal';
 import {
   ScrollText, Download, Printer, CheckCircle2, XCircle,
-  ShoppingCart, Clock, TrendingUp, FileCheck2,
+  ShoppingCart, Clock, TrendingUp, FileCheck2, Eye, Receipt,
 } from 'lucide-react';
+import { formatQuoteValidity, quoteDaysLeft, quoteDaysLeftLabel } from '../utils/quoteValidity';
 import type { Quote, QuoteStatus, Product, Company, Client } from '../../../shared/types';
 import { downloadQuotePdf, printQuotePdf } from '../utils/quotePdf';
 
@@ -42,6 +44,17 @@ export function QuotesPage() {
   const { user } = useAuth();
   const [preparingPdf, setPreparingPdf] = useState(false);
   const updateStatus = useUpdateQuoteStatus();
+  const [viewingQuote, setViewingQuote] = useState<Quote | null>(null);
+  const [rejectingQuote, setRejectingQuote] = useState<Quote | null>(null);
+  const canConvert = (q: Quote) => q.status === 'PENDING' || q.status === 'ACCEPTED';
+  const convert = (q: Quote) => navigate(`/pos?fromQuote=${q.id}`);
+  const openSale = (q: Quote) => q.convertedSaleId && navigate(`/sales?saleId=${q.convertedSaleId}`);
+  const accept = (q: Quote) => updateStatus.mutate({ id: q.id, status: 'ACCEPTED' }, { onSuccess: () => setViewingQuote(current => current?.id === q.id ? { ...current, status: 'ACCEPTED' } : current) });
+  const confirmReject = () => {
+    if (!rejectingQuote) return;
+    const id = rejectingQuote.id;
+    updateStatus.mutate({ id, status: 'REJECTED' }, { onSuccess: () => { setRejectingQuote(null); setViewingQuote(current => current?.id === id ? { ...current, status: 'REJECTED' } : current); } });
+  };
 
   const quotes: Quote[] = data?.data || [];
   const total = data?.total || 0;
@@ -75,7 +88,6 @@ export function QuotesPage() {
     return map;
   }, [allQuotes]);
 
-  const getCompany = (id?: string) => companies.find(c => c.id === id);
   const getClient  = (id?: string) => clients.find(c => c.id === id);
   const preparePdf = async (q: Quote, printing = false) => {
     if (preparingPdf) return;
@@ -95,7 +107,8 @@ export function QuotesPage() {
   };
 
   const validColor = (q: Quote) => {
-    const days = Math.ceil((new Date(q.validUntil).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+    if (q.status !== 'PENDING' && q.status !== 'ACCEPTED' && q.status !== 'EXPIRED') return 'text-gray-500';
+    const days = quoteDaysLeft(q.validUntil);
     return days < 0 ? 'text-red-600' : days <= 3 ? 'text-orange-600' : 'text-gray-500';
   };
 
@@ -103,27 +116,21 @@ export function QuotesPage() {
   const columns = [
     {
       key: 'quoteNumber', header: 'Nº Cotización',
-      render: (q: Quote) => <span className="font-mono font-semibold text-gray-800">{q.quoteNumber}</span>,
-    },
-    {
-      key: 'issueDate', header: 'Emisión',
-      render: (q: Quote) => new Date(q.issueDate).toLocaleDateString('es-PE'),
+      render: (q: Quote) => <div><span className="font-mono font-semibold text-gray-800">{q.quoteNumber}</span><div className="text-xs text-gray-500">Emitida {new Date(q.issueDate).toLocaleDateString('es-PE', { timeZone: 'America/Lima' })}</div></div>,
     },
     {
       key: 'validUntil', header: 'Válida hasta',
       render: (q: Quote) => {
-        const d = new Date(q.validUntil);
-        const days = Math.ceil((d.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+        const days = quoteDaysLeft(q.validUntil);
         return (
-          <span className={days < 0 ? 'text-red-600 font-medium' : days <= 3 ? 'text-orange-600 font-medium' : 'text-gray-700'}>
-            {d.toLocaleDateString('es-PE')}
-            {q.status === 'PENDING' && days >= 0 && <span className="text-xs text-gray-400 ml-1">({days}d)</span>}
+          <span className={`${validColor(q)} ${days <= 3 ? 'font-medium' : ''}`}>
+            {formatQuoteValidity(q.validUntil)}
+            {q.status === 'PENDING' && days >= 0 && <span className="text-xs text-gray-400 ml-1">({quoteDaysLeftLabel(days)})</span>}
           </span>
         );
       },
     },
-    { key: 'clientName', header: 'Cliente', render: (q: Quote) => q.clientName || <span className="text-gray-400">—</span> },
-    { key: 'items',  header: 'Ítems',  render: (q: Quote) => `${q.items.length}` },
+    { key: 'clientName', header: 'Cliente', render: (q: Quote) => <div className="whitespace-normal break-words max-w-[12rem]">{q.clientName || <span className="text-gray-400">—</span>}</div> },
     { key: 'total',  header: 'Total',  render: (q: Quote) => <span className="font-semibold">S/ {q.total.toFixed(2)}</span> },
     {
       key: 'status', header: 'Estado',
@@ -135,16 +142,20 @@ export function QuotesPage() {
     {
       key: 'actions', header: '',
       render: (q: Quote) => (
-        <div className="flex items-center gap-1">
-          <button onClick={(e) => { e.stopPropagation(); preparePdf(q); }} className="p-1.5 text-gray-500 hover:text-primary-600 hover:bg-primary-50 rounded" disabled={preparingPdf} title="Descargar PDF"><Download size={15} /></button>
-          <button onClick={(e) => { e.stopPropagation(); preparePdf(q, true); }} className="p-1.5 text-gray-500 hover:text-primary-600 hover:bg-primary-50 rounded" disabled={preparingPdf} title="Ver / imprimir PDF"><Printer size={15} /></button>
-          {(q.status === 'PENDING' || q.status === 'ACCEPTED') && (
-            <button onClick={(e) => { e.stopPropagation(); navigate(`/pos?fromQuote=${q.id}`); }} className="p-1.5 text-green-600 hover:bg-green-50 rounded" title="Convertir a venta"><ShoppingCart size={15} /></button>
+        <div className="flex items-center gap-0.5">
+          <button onClick={(e) => { e.stopPropagation(); setViewingQuote(q); }} className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-primary-700 hover:bg-primary-50 rounded"><Eye size={15} /> Ver</button>
+          <button onClick={(e) => { e.stopPropagation(); preparePdf(q); }} className="p-1.5 text-gray-500 hover:text-primary-600 hover:bg-primary-50 rounded" disabled={preparingPdf} title="Descargar PDF" aria-label={`Descargar PDF de ${q.quoteNumber}`}><Download size={15} /></button>
+          <button onClick={(e) => { e.stopPropagation(); preparePdf(q, true); }} className="p-1.5 text-gray-500 hover:text-primary-600 hover:bg-primary-50 rounded" disabled={preparingPdf} title="Ver / imprimir PDF" aria-label={`Imprimir ${q.quoteNumber}`}><Printer size={15} /></button>
+          {canConvert(q) && (
+            <button onClick={(e) => { e.stopPropagation(); convert(q); }} className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-semibold text-green-700 hover:bg-green-50 rounded"><ShoppingCart size={15} /> Vender</button>
+          )}
+          {q.status === 'CONVERTED' && q.convertedSaleId && (
+            <button onClick={(e) => { e.stopPropagation(); openSale(q); }} className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-semibold text-green-700 hover:bg-green-50 rounded"><Receipt size={15} /> Ver venta</button>
           )}
           {q.status === 'PENDING' && (
             <>
-              <button onClick={(e) => { e.stopPropagation(); updateStatus.mutate({ id: q.id, status: 'ACCEPTED' }); }} disabled={updateStatus.isPending} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded disabled:opacity-40" title="Marcar aceptada"><CheckCircle2 size={15} /></button>
-              <button onClick={(e) => { e.stopPropagation(); updateStatus.mutate({ id: q.id, status: 'REJECTED' }); }} disabled={updateStatus.isPending} className="p-1.5 text-red-500 hover:bg-red-50 rounded disabled:opacity-40" title="Marcar rechazada"><XCircle size={15} /></button>
+              <button onClick={(e) => { e.stopPropagation(); accept(q); }} disabled={updateStatus.isPending} className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 rounded disabled:opacity-40"><CheckCircle2 size={15} /> Aceptar</button>
+              <button onClick={(e) => { e.stopPropagation(); setRejectingQuote(q); }} disabled={updateStatus.isPending} className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 rounded disabled:opacity-40"><XCircle size={15} /> Rechazar</button>
             </>
           )}
         </div>
@@ -253,8 +264,7 @@ export function QuotesPage() {
           </div>
         ) : quotes.map(q => {
           const meta   = STATUS_META[q.status];
-          const dValid = new Date(q.validUntil);
-          const days   = Math.ceil((dValid.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+          const days   = quoteDaysLeft(q.validUntil);
           const vc     = validColor(q);
           return (
             <div
@@ -280,8 +290,8 @@ export function QuotesPage() {
                   <div className="text-xs text-gray-400 space-y-0.5">
                     <div>Emisión: <span className="text-gray-600">{new Date(q.issueDate).toLocaleDateString('es-PE')}</span></div>
                     <div className={vc}>
-                      Válida: {dValid.toLocaleDateString('es-PE')}
-                      {q.status === 'PENDING' && days >= 0 && <span className="ml-1 text-gray-400">({days}d)</span>}
+                      Válida hasta: {formatQuoteValidity(q.validUntil)}
+                      {q.status === 'PENDING' && days >= 0 && <span className="ml-1 text-gray-400">({quoteDaysLeftLabel(days)})</span>}
                     </div>
                   </div>
                   <div className="text-right flex-shrink-0">
@@ -293,23 +303,37 @@ export function QuotesPage() {
                 {/* Action buttons */}
                 <div className="flex flex-wrap gap-2">
                   <button
+                    onClick={() => setViewingQuote(q)}
+                    className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-primary-700 bg-primary-50 hover:bg-primary-100 border border-primary-200 rounded-lg transition-colors"
+                  >
+                    <Eye size={13} /> Ver
+                  </button>
+                  <button
                     disabled={preparingPdf}
                     onClick={() => preparePdf(q)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-600 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-lg transition-colors"
+                    className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-gray-600 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-lg transition-colors"
                   >
                     <Download size={13} /> Descargar
                   </button>
                   <button
                     disabled={preparingPdf}
                     onClick={() => preparePdf(q, true)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-600 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-lg transition-colors"
+                    className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-gray-600 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-lg transition-colors"
                   >
                     <Printer size={13} /> Imprimir
                   </button>
-                  {(q.status === 'PENDING' || q.status === 'ACCEPTED') && (
+                  {q.status === 'CONVERTED' && q.convertedSaleId && (
                     <button
-                      onClick={() => navigate(`/pos?fromQuote=${q.id}`)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-green-700 bg-green-50 hover:bg-green-100 border border-green-200 rounded-lg transition-colors"
+                      onClick={() => openSale(q)}
+                      className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-green-700 bg-green-50 hover:bg-green-100 border border-green-200 rounded-lg transition-colors"
+                    >
+                      <Receipt size={13} /> Ver venta
+                    </button>
+                  )}
+                  {canConvert(q) && (
+                    <button
+                      onClick={() => convert(q)}
+                      className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-green-700 bg-green-50 hover:bg-green-100 border border-green-200 rounded-lg transition-colors"
                     >
                       <ShoppingCart size={13} /> Convertir a venta
                     </button>
@@ -317,16 +341,16 @@ export function QuotesPage() {
                   {q.status === 'PENDING' && (
                     <>
                       <button
-                        onClick={() => updateStatus.mutate({ id: q.id, status: 'ACCEPTED' })}
+                        onClick={() => accept(q)}
                         disabled={updateStatus.isPending}
-                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors disabled:opacity-40"
+                        className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors disabled:opacity-40"
                       >
                         <CheckCircle2 size={13} /> Aceptar
                       </button>
                       <button
-                        onClick={() => updateStatus.mutate({ id: q.id, status: 'REJECTED' })}
+                        onClick={() => setRejectingQuote(q)}
                         disabled={updateStatus.isPending}
-                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors disabled:opacity-40"
+                        className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors disabled:opacity-40"
                       >
                         <XCircle size={13} /> Rechazar
                       </button>
@@ -341,9 +365,10 @@ export function QuotesPage() {
 
       {/* ── Desktop table ── */}
       <div className="hidden lg:block">
-        <DataTable columns={columns} data={quotes} isLoading={isLoading} hoverClass="hover:bg-primary-50" />
-        {!isLoading && quotes.length === 0 && (
-          <div className="py-16 text-center">
+        {isLoading || quotes.length > 0 ? (
+          <DataTable columns={columns} data={quotes} isLoading={isLoading} hoverClass="hover:bg-primary-50" onRowClick={setViewingQuote} />
+        ) : (
+          <div className="py-16 text-center bg-white rounded-xl shadow-card">
             <ScrollText size={40} className="mx-auto mb-3 text-gray-200" />
             <p className="text-sm font-medium text-gray-400">Sin cotizaciones</p>
             <p className="text-xs text-gray-300 mt-1">Crea una desde el POS al finalizar una venta</p>
@@ -352,6 +377,76 @@ export function QuotesPage() {
       </div>
 
       <Pagination page={page} totalPages={Math.ceil(total / 20)} onPageChange={setPage} />
+
+      {/* ── Detalle ── */}
+      <Modal isOpen={!!viewingQuote} onClose={() => setViewingQuote(null)} title={viewingQuote ? `Cotización ${viewingQuote.quoteNumber}` : 'Cotización'} size="lg">
+        {viewingQuote && (() => {
+          const q = viewingQuote;
+          const meta = STATUS_META[q.status];
+          const days = quoteDaysLeft(q.validUntil);
+          return (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`px-2 py-0.5 rounded-full text-xs font-medium border ${meta.color}`}>{meta.label}</span>
+                {q.createdByName && <span className="text-xs text-gray-500">Elaborada por {q.createdByName}</span>}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+                <div className="bg-gray-50 rounded-lg p-3"><span className="block text-xs text-gray-500">Cliente</span><span className="font-medium break-words">{q.clientDetails?.name || q.clientName || 'Cliente ocasional'}</span>{q.clientDetails?.documentNumber && <span className="block text-xs text-gray-500">{q.clientDetails.documentNumber}</span>}</div>
+                <div className="bg-gray-50 rounded-lg p-3"><span className="block text-xs text-gray-500">Emisión</span><span className="font-medium">{new Date(q.issueDate).toLocaleDateString('es-PE', { timeZone: 'America/Lima' })}</span></div>
+                <div className="bg-gray-50 rounded-lg p-3"><span className="block text-xs text-gray-500">Válida hasta</span><span className={`font-medium ${validColor(q)}`}>{formatQuoteValidity(q.validUntil)}</span>{q.status === 'PENDING' && days >= 0 && <span className="block text-xs text-gray-500">{quoteDaysLeftLabel(days)}</span>}</div>
+              </div>
+              <div className="border rounded-lg overflow-x-auto">
+                <table className="min-w-full divide-y divide-gray-200 text-sm">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="px-3 py-2 text-left text-xs font-medium text-gray-500">Producto</th>
+                      <th className="px-3 py-2 text-right text-xs font-medium text-gray-500">Cant.</th>
+                      <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 whitespace-nowrap">P. Unit.</th>
+                      <th className="px-3 py-2 text-right text-xs font-medium text-gray-500">Subtotal</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {q.items.map((item, idx) => (
+                      <tr key={idx}>
+                        <td className="px-3 py-2"><div className="font-medium">{item.productName || products.find(p => p.id === item.productId)?.name || item.productId}</div>{item.unit && <div className="text-xs text-gray-400">{item.unit}</div>}</td>
+                        <td className="px-3 py-2 text-right">{item.quantity}</td>
+                        <td className="px-3 py-2 text-right whitespace-nowrap">S/ {item.unitPrice.toFixed(2)}</td>
+                        <td className="px-3 py-2 text-right font-medium whitespace-nowrap">S/ {item.subtotal.toFixed(2)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {q.notes && <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700 whitespace-pre-line"><span className="block text-xs text-gray-500">Observaciones</span>{q.notes}</p>}
+              <div className="bg-primary-50 p-3 rounded-lg flex items-center justify-between">
+                <span className="text-sm font-medium text-primary-800">Total</span>
+                <span className="text-xl font-bold text-primary-700">S/ {q.total.toFixed(2)}</span>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <button type="button" disabled={preparingPdf} onClick={() => preparePdf(q)} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"><Download size={15} /> PDF</button>
+                <button type="button" disabled={preparingPdf} onClick={() => preparePdf(q, true)} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"><Printer size={15} /> Imprimir</button>
+                {q.status === 'PENDING' && <button type="button" disabled={updateStatus.isPending} onClick={() => setRejectingQuote(q)} className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40"><XCircle size={15} /> Rechazar</button>}
+                {q.status === 'PENDING' && <button type="button" disabled={updateStatus.isPending} onClick={() => accept(q)} className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-40"><CheckCircle2 size={15} /> Marcar aceptada</button>}
+                {canConvert(q) && <button type="button" onClick={() => convert(q)} className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-sm font-semibold text-white hover:bg-green-700"><ShoppingCart size={15} /> Convertir en venta</button>}
+                {q.status === 'CONVERTED' && q.convertedSaleId && <button type="button" onClick={() => openSale(q)} className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-sm font-semibold text-white hover:bg-green-700"><Receipt size={15} /> Ver venta</button>}
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
+
+      {/* ── Confirmar rechazo ── */}
+      <Modal isOpen={!!rejectingQuote} onClose={() => { if (!updateStatus.isPending) setRejectingQuote(null); }} title="Rechazar cotización">
+        {rejectingQuote && (
+          <div className="space-y-4">
+            <p className="text-sm text-gray-700">¿Marcar la cotización <span className="font-semibold">{rejectingQuote.quoteNumber}</span>{rejectingQuote.clientName ? ` de ${rejectingQuote.clientName}` : ''} como rechazada? Ya no podrá convertirse en venta.</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" disabled={updateStatus.isPending} onClick={() => setRejectingQuote(null)} className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Cancelar</button>
+              <button type="button" disabled={updateStatus.isPending} onClick={confirmReject} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">{updateStatus.isPending ? 'Guardando…' : 'Rechazar cotización'}</button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

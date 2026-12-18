@@ -36,6 +36,7 @@ export function BatchPaymentModal({ isOpen, onClose, clientId, clientName, openC
   const [notes, setNotes] = useState('');
   const [rows, setRows] = useState<ExplicitRow[]>([]);
   const [fifoAmount, setFifoAmount] = useState<number>(0);
+  const [touched, setTouched] = useState(false);
 
   const totalPending = useMemo(
     () => round2(openCredits.reduce((s, c) => s + c.pendingAmount, 0)),
@@ -55,9 +56,18 @@ export function BatchPaymentModal({ isOpen, onClose, clientId, clientName, openC
       setPaymentMethodId(paymentMethods[0]?.id || '');
       setNotes('');
       setFifoAmount(0);
-      setRows(openCredits.map((c) => ({ creditId: c.id, selected: false, amount: 0 })));
+      setTouched(false);
+      // Con una sola cuenta abierta se preselecciona con todo su saldo.
+      const single = openCredits.length === 1;
+      setRows(openCredits.map((c) => ({ creditId: c.id, selected: single, amount: single ? c.pendingAmount : 0 })));
     }
   }, [isOpen, openCredits.length]);
+
+  // Los métodos de pago pueden llegar después de abrir el modal: se elige el primero al cargarlos.
+  const firstMethodId = paymentMethods[0]?.id || '';
+  useEffect(() => {
+    if (isOpen && !paymentMethodId && firstMethodId) setPaymentMethodId(firstMethodId);
+  }, [isOpen, paymentMethodId, firstMethodId]);
 
   const explicitTotal = useMemo(
     () => round2(rows.filter((r) => r.selected).reduce((s, r) => s + (r.amount || 0), 0)),
@@ -131,6 +141,7 @@ export function BatchPaymentModal({ isOpen, onClose, clientId, clientName, openC
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setTouched(true);
     if (disabled) return;
     if (mode === 'EXPLICIT') {
       const allocations = rows
@@ -154,10 +165,11 @@ export function BatchPaymentModal({ isOpen, onClose, clientId, clientName, openC
     }
     onClose();
   };
+  const markTouched = () => setTouched(true);
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={`Registrar abono — ${clientName}`} size="xl">
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <form onSubmit={handleSubmit} onChange={markTouched} className="space-y-5">
         <div className="bg-gray-50 rounded-xl p-4 flex items-center justify-between">
           <div>
             <div className="text-xs uppercase tracking-wide text-gray-500">Pendiente total</div>
@@ -337,7 +349,10 @@ export function BatchPaymentModal({ isOpen, onClose, clientId, clientName, openC
           </div>
         </div>
 
-        {(mode === 'EXPLICIT' ? explicitErrors : fifoErrors).slice(0, 3).map((err, i) => (
+        {touched && !paymentMethodId && (
+          <div className="text-xs text-red-600 flex items-center gap-1"><AlertCircle size={12} /> Selecciona el método de pago</div>
+        )}
+        {touched && (mode === 'EXPLICIT' ? explicitErrors : fifoErrors).slice(0, 3).map((err, i) => (
           <div key={i} className="text-xs text-red-600 flex items-center gap-1">
             <AlertCircle size={12} /> {err}
           </div>
@@ -345,9 +360,9 @@ export function BatchPaymentModal({ isOpen, onClose, clientId, clientName, openC
 
         <button
           type="submit"
-          disabled={disabled}
+          disabled={batchPayment.isPending || (touched && disabled)}
           className={`w-full py-3 text-white rounded-xl font-semibold transition-colors flex items-center justify-center gap-2 ${
-            disabled ? 'bg-gray-400 cursor-not-allowed' : 'bg-primary-600 hover:bg-primary-700 shadow-sm'
+            batchPayment.isPending || (touched && disabled) ? 'bg-gray-400 cursor-not-allowed' : 'bg-primary-600 hover:bg-primary-700 shadow-sm'
           }`}
         >
           <DollarSign size={18} />

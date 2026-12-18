@@ -1,6 +1,6 @@
 import { WriteAccess } from '../../../shared/components/WriteAccess';
 import React, { useState } from 'react';
-import { useClients, useCreateClient, useUpdateClient } from '../hooks/useClients';
+import { useClientsIncludingInactive, useCreateClient, useUpdateClient } from '../hooks/useClients';
 import { DataTable } from '../../../shared/components/DataTable';
 import { Modal } from '../../../shared/components/Modal';
 import { Pagination } from '../../../shared/components/Pagination';
@@ -22,20 +22,21 @@ export function ClientsPage() {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<Client | null>(null);
 
-  const { data, isLoading } = useClients({ page, limit: 20, search: debouncedSearch });
+  // Incluye inactivos para poder reactivarlos (el POS y las cotizaciones solo listan activos).
+  const { data, isLoading } = useClientsIncludingInactive({ page, limit: 20, search: debouncedSearch });
   const createClient = useCreateClient();
   const updateClient = useUpdateClient();
   const dniLookup = useDniLookup();
   const rucLookup = useRucLookup();
 
   const [docType, setDocType] = useState<'DNI' | 'RUC'>('DNI');
-  const [form, setForm] = useState({ name: '', documentNumber: '', phone: '', email: '', address: '' });
+  const [form, setForm] = useState({ name: '', documentNumber: '', phone: '', email: '', address: '', isActive: true });
   const [lookupLoading, setLookupLoading] = useState(false);
 
   const openCreate = () => {
     setEditing(null);
     setDocType('DNI');
-    setForm({ name: '', documentNumber: '', phone: '', email: '', address: '' });
+    setForm({ name: '', documentNumber: '', phone: '', email: '', address: '', isActive: true });
     setShowModal(true);
   };
 
@@ -43,7 +44,7 @@ export function ClientsPage() {
     setEditing(client);
     const dn = client.documentNumber || '';
     setDocType(dn.length === 11 ? 'RUC' : 'DNI');
-    setForm({ name: client.name, documentNumber: dn, phone: client.phone || '', email: client.email || '', address: client.address || '' });
+    setForm({ name: client.name, documentNumber: dn, phone: client.phone || '', email: client.email || '', address: client.address || '', isActive: client.isActive !== false });
     setShowModal(true);
   };
 
@@ -55,11 +56,16 @@ export function ClientsPage() {
     setLookupLoading(true);
     try {
       // First check local DB
-      const allClients = await clientService.getAll({ search: numero, limit: 1 });
+      const allClients = await clientService.getAllIncludingInactive({ search: numero, limit: 10 });
       const localMatch = (allClients?.data || allClients || []).find?.((c: Client) => c.documentNumber === numero);
-      if (localMatch) {
-        setForm({ name: localMatch.name, documentNumber: localMatch.documentNumber || '', phone: localMatch.phone || '', email: localMatch.email || '', address: localMatch.address || '' });
-        toast.success('Cliente encontrado en el sistema');
+      if (localMatch && localMatch.id !== editing?.id) {
+        if (editing) {
+          toast.error(`Ese documento ya pertenece a ${localMatch.name}`);
+        } else {
+          // Ya existe: se pasa a editar ese cliente en lugar de intentar crearlo otra vez.
+          openEdit(localMatch);
+          toast.success(localMatch.isActive === false ? 'Cliente encontrado (inactivo). Puedes reactivarlo y actualizar sus datos' : 'Cliente encontrado en el sistema. Puedes actualizar sus datos');
+        }
         setLookupLoading(false);
         return;
       }
@@ -84,25 +90,29 @@ export function ClientsPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanForm = Object.fromEntries(Object.entries(form).filter(([, v]) => v !== ''));
-    if (editing) await updateClient.mutateAsync({ id: editing.id, data: cleanForm });
-    else await createClient.mutateAsync(cleanForm);
-    setShowModal(false);
+    const { isActive, ...fields } = form;
+    const trimmed = Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, value.trim()]));
+    try {
+      // Al editar se envían los campos vacíos para poder borrarlos; al crear se omiten.
+      if (editing) await updateClient.mutateAsync({ id: editing.id, data: { ...trimmed, isActive } });
+      else await createClient.mutateAsync(Object.fromEntries(Object.entries(trimmed).filter(([, value]) => value !== '')));
+      setShowModal(false);
+    } catch { /* el hook ya muestra el error */ }
   };
 
   const clients = data?.data || [];
   const total = data?.total || 0;
 
   const columns = [
-    { key: 'name', header: 'Nombre' },
+    { key: 'name', header: 'Nombre', render: (item: Client) => <div className="whitespace-normal break-words max-w-[18rem]">{item.name}</div> },
     { key: 'documentNumber', header: 'DNI/RUC' },
     { key: 'phone', header: 'Teléfono' },
-    { key: 'email', header: 'Email' },
+    { key: 'email', header: 'Email', render: (item: Client) => <div className="whitespace-normal break-all max-w-[14rem]">{item.email}</div> },
     { key: 'isActive', header: 'Estado', render: (item: Client) => <span className={`px-2 py-1 rounded-full text-xs ${item.isActive ? 'bg-primary-100 text-primary-800' : 'bg-red-100 text-red-800'}`}>{item.isActive ? 'Activo' : 'Inactivo'}</span> },
     { key: 'actions', header: 'Acciones', render: (item: Client) => (
       <div className="flex items-center gap-2">
         {canViewCreditStatements && <ExportClientStatementButton client={item} variant="icon" />}
-        <WriteAccess><button onClick={() => openEdit(item)} className="text-blue-600 hover:text-blue-800" title="Editar"><Edit2 size={16} /></button></WriteAccess>
+        <WriteAccess><button onClick={() => openEdit(item)} className="p-1.5 text-blue-600 hover:text-blue-800 rounded hover:bg-blue-50" title="Editar" aria-label={`Editar ${item.name}`}><Edit2 size={16} /></button></WriteAccess>
       </div>
     )},
   ];
@@ -210,6 +220,15 @@ export function ClientsPage() {
             <div><label className="block text-sm font-medium text-gray-700 mb-1">Email</label><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="w-full px-3 py-2 border rounded-lg" /></div>
           </div>
           <div><label className="block text-sm font-medium text-gray-700 mb-1">Dirección</label><input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className="w-full px-3 py-2 border rounded-lg" /></div>
+          {editing && (
+            <label className="flex items-start gap-3 rounded-lg border border-gray-200 p-3">
+              <input type="checkbox" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} className="mt-0.5 h-4 w-4 accent-primary-600" />
+              <span>
+                <span className="block text-sm font-medium text-gray-800">Cliente activo</span>
+                <span className="block text-xs text-gray-500">Los clientes inactivos no aparecen en el POS ni en las cotizaciones.</span>
+              </span>
+            </label>
+          )}
           <button type="submit" disabled={editing ? updateClient.isPending : createClient.isPending} className="w-full py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed">{editing ? (updateClient.isPending ? 'Actualizando...' : 'Actualizar') : (createClient.isPending ? 'Creando...' : 'Crear')}</button>
         </form>
       </Modal>

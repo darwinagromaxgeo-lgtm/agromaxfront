@@ -1,12 +1,14 @@
 import { WriteAccess } from '../../../shared/components/WriteAccess';
 import React, { useMemo, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { useClientCredits } from '../hooks/useCredits';
-import { useClients } from '../../clients/hooks/useClients';
+import { useClientCredits, useOpenClientCredits } from '../hooks/useCredits';
+import { useQuery } from '@tanstack/react-query';
+import { useClient } from '../../clients/hooks/useClients';
+import { clientService } from '../../clients/services/clientService';
 import { Pagination } from '../../../shared/components/Pagination';
 import { BatchPaymentModal } from '../components/BatchPaymentModal';
 import { ArrowLeft, DollarSign, ShoppingBag, Layers } from 'lucide-react';
-import type { CreditAccount, CreditPayment, Client } from '../../../shared/types';
+import type { Client, CreditAccount, CreditPayment } from '../../../shared/types';
 
 interface TransactionGroup {
   groupId: string;
@@ -25,17 +27,23 @@ export function ClientCreditDetailPage() {
   const [showBatch, setShowBatch] = useState(false);
 
   const { data, isLoading } = useClientCredits(clientId!, { page, limit: 20 });
-  const { data: clientsData } = useClients({ limit: 200 });
+  // Los totales y el abono usan todas las cuentas del cliente, no solo la página visible.
+  const { data: allData } = useClientCredits(clientId!, { page: 1, limit: 1000 });
+  const { data: openData } = useOpenClientCredits(clientId || '');
+  const { data: clientById, isError: clientByIdFailed } = useClient(clientId);
+  // Respaldo mientras el backend no tenga GET /clients/:id: se busca en la lista de clientes.
+  const { data: clientList } = useQuery({ queryKey: ['clients', 'credit-detail-fallback'], queryFn: () => clientService.getAll({ limit: 500 }), enabled: clientByIdFailed });
+  const client: Client | undefined = clientById || (clientList?.data as Client[] | undefined)?.find(item => item.id === clientId);
 
   const credits: CreditAccount[] = data?.data || [];
   const total = data?.total || 0;
-  const clients = clientsData?.data || [];
-  const client = clients.find((c: Client) => c.id === clientId);
+  const allCredits: CreditAccount[] = allData?.data || credits;
+  const activeCredits = allCredits.filter(c => c.status !== 'CANCELLED');
 
-  const totalPending = credits.reduce((sum, c) => sum + c.pendingAmount, 0);
-  const totalDebt = credits.filter(c => c.status !== 'CANCELLED').reduce((sum, c) => sum + c.totalAmount, 0);
-  const totalPaid = credits.filter(c => c.status !== 'CANCELLED').reduce((sum, c) => sum + c.paidAmount, 0);
-  const openCredits = credits.filter((c) => ['PENDING', 'PARTIAL'].includes(c.status));
+  const totalPending = activeCredits.reduce((sum, c) => sum + c.pendingAmount, 0);
+  const totalDebt = activeCredits.reduce((sum, c) => sum + c.totalAmount, 0);
+  const totalPaid = activeCredits.reduce((sum, c) => sum + c.paidAmount, 0);
+  const openCredits: CreditAccount[] = Array.isArray(openData) ? openData : allCredits.filter((c) => ['PENDING', 'PARTIAL'].includes(c.status));
 
   const transactionGroups: TransactionGroup[] = useMemo(() => {
     const byGroup = new Map<string, TransactionGroup>();
@@ -91,14 +99,18 @@ export function ClientCreditDetailPage() {
 
   return (
     <div>
-      <div className="flex items-center gap-3 mb-6">
-        <button onClick={() => navigate('/credits')} className="text-gray-500 hover:text-gray-700"><ArrowLeft size={20} /></button>
-        <h1 className="text-2xl font-bold text-gray-800">Creditos - {client?.name || 'Cliente'}</h1>
-        <div className="ml-auto">
+      <div className="flex flex-wrap items-start gap-3 mb-6">
+        <button onClick={() => navigate('/credits')} aria-label="Volver a Créditos" className="p-2 -ml-2 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100"><ArrowLeft size={20} /></button>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-gray-500">Créditos del cliente</p>
+          <h1 className="text-xl sm:text-2xl font-bold text-gray-800 break-words">{client?.name || 'Cliente'}</h1>
+          {client?.documentNumber && <p className="text-xs text-gray-500">{client.documentNumber.length === 11 ? 'RUC' : 'DNI'} {client.documentNumber}</p>}
+        </div>
+        <div className="w-full sm:w-auto sm:ml-auto">
           {openCredits.length > 0 && (
             <WriteAccess excludeRoles={['VENDEDOR']}><button
               onClick={() => setShowBatch(true)}
-              className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 text-sm font-medium shadow-sm"
+              className="flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2.5 sm:py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 text-sm font-medium shadow-sm"
             >
               <DollarSign size={16} /> Registrar abono
             </button></WriteAccess>
@@ -106,10 +118,10 @@ export function ClientCreditDetailPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-        <div className="bg-gray-50 p-4 rounded-lg"><div className="text-sm text-gray-500">Total en Creditos</div><div className="text-lg font-bold">S/ {totalDebt.toFixed(2)}</div></div>
-        <div className="bg-primary-50 p-4 rounded-lg"><div className="text-sm text-primary-600">Total Pagado</div><div className="text-lg font-bold text-primary-600">S/ {totalPaid.toFixed(2)}</div></div>
-        <div className="bg-red-50 p-4 rounded-lg"><div className="text-sm text-red-600">Total Pendiente</div><div className="text-lg font-bold text-red-600">S/ {totalPending.toFixed(2)}</div></div>
+      <div className="grid grid-cols-3 gap-2 sm:gap-4 mb-6">
+        <div className="bg-gray-50 p-3 sm:p-4 rounded-lg"><div className="text-sm text-gray-500">Total en créditos</div><div className="text-base sm:text-lg font-bold">S/ {totalDebt.toFixed(2)}</div></div>
+        <div className="bg-primary-50 p-3 sm:p-4 rounded-lg"><div className="text-sm text-primary-600">Total pagado</div><div className="text-base sm:text-lg font-bold text-primary-600">S/ {totalPaid.toFixed(2)}</div></div>
+        <div className="bg-red-50 p-3 sm:p-4 rounded-lg"><div className="text-sm text-red-600">Total pendiente</div><div className="text-base sm:text-lg font-bold text-red-600">S/ {totalPending.toFixed(2)}</div></div>
       </div>
 
       {transactionGroups.length > 0 && (
@@ -160,13 +172,13 @@ export function ClientCreditDetailPage() {
           const st = statusLabels[credit.status] || { label: credit.status, class: 'bg-gray-100' };
           return (
             <div key={credit.id} className="bg-white border rounded-lg p-4">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
                   <span className={`px-2 py-1 rounded-full text-xs font-medium ${st.class}`}>{st.label}</span>
                   <span className="text-sm text-gray-500">{new Date(credit.createdAt).toLocaleDateString('es-PE')}</span>
-                  {credit.name && <span className="text-sm font-medium text-gray-700">· {credit.name}</span>}
+                  {credit.name && <span className="text-sm font-medium text-gray-700 break-words">· {credit.name}</span>}
                 </div>
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                   <span className="text-sm">Total: <span className="font-bold">S/ {credit.totalAmount.toFixed(2)}</span></span>
                   <span className="text-sm text-red-600">Pendiente: <span className="font-bold">S/ {credit.pendingAmount.toFixed(2)}</span></span>
                 </div>
@@ -179,12 +191,12 @@ export function ClientCreditDetailPage() {
                       <div className="text-xs font-medium text-gray-500 mb-2 flex items-center gap-1">
                         <ShoppingBag size={12} /> Venta {sIdx + 1} — {new Date(sale.date).toLocaleDateString('es-PE')} · S/ {sale.total.toFixed(2)}
                       </div>
-                      <div className="border rounded overflow-hidden">
+                      <div className="border rounded overflow-x-auto bg-white">
                         <table className="min-w-full divide-y divide-gray-200 text-sm">
                           <thead className="bg-gray-100">
                             <tr>
                               <th className="px-3 py-1.5 text-left text-xs font-medium text-gray-500">Producto</th>
-                              <th className="px-3 py-1.5 text-left text-xs font-medium text-gray-500">Empresa</th>
+                              <th className="hidden sm:table-cell px-3 py-1.5 text-left text-xs font-medium text-gray-500">Empresa</th>
                               <th className="px-3 py-1.5 text-right text-xs font-medium text-gray-500">Cant.</th>
                               <th className="px-3 py-1.5 text-right text-xs font-medium text-gray-500">P. Unit.</th>
                               <th className="px-3 py-1.5 text-right text-xs font-medium text-gray-500">Subtotal</th>
@@ -194,10 +206,10 @@ export function ClientCreditDetailPage() {
                             {sale.items.map((item: any, idx: number) => (
                               <tr key={idx}>
                                 <td className="px-3 py-1.5 font-medium">{item.productName}</td>
-                                <td className="px-3 py-1.5 text-gray-600">{item.companyName}</td>
+                                <td className="hidden sm:table-cell px-3 py-1.5 text-gray-600">{item.companyName}</td>
                                 <td className="px-3 py-1.5 text-right">{item.quantity}</td>
-                                <td className="px-3 py-1.5 text-right">S/ {item.unitPrice.toFixed(2)}</td>
-                                <td className="px-3 py-1.5 text-right font-medium">S/ {item.subtotal.toFixed(2)}</td>
+                                <td className="px-3 py-1.5 text-right whitespace-nowrap">S/ {item.unitPrice.toFixed(2)}</td>
+                                <td className="px-3 py-1.5 text-right font-medium whitespace-nowrap">S/ {item.subtotal.toFixed(2)}</td>
                               </tr>
                             ))}
                           </tbody>
@@ -215,8 +227,8 @@ export function ClientCreditDetailPage() {
                     {credit.payments.map((p: CreditPayment, idx: number) => {
                       const groupSize = p.paymentGroupId ? groupSizeById.get(p.paymentGroupId) || 0 : 0;
                       return (
-                        <div key={idx} className="flex items-center justify-between bg-primary-50 rounded px-3 py-1.5 text-sm">
-                          <div className="flex items-center gap-3">
+                        <div key={idx} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-primary-50 rounded px-3 py-1.5 text-sm">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                             <span className="text-gray-500">{new Date(p.paymentDate).toLocaleDateString('es-PE')}</span>
                             <span className="font-medium text-primary-700">S/ {p.amount.toFixed(2)}</span>
                             {p.paymentMethodName && (
@@ -244,16 +256,16 @@ export function ClientCreditDetailPage() {
             </div>
           );
         })}
-        {credits.length === 0 && <div className="text-center py-8 text-gray-400">No hay creditos para este cliente</div>}
+        {credits.length === 0 && <div className="text-center py-8 text-gray-400">No hay créditos para este cliente</div>}
       </div>
       <Pagination page={page} totalPages={Math.ceil(total / 20)} onPageChange={setPage} />
 
-      {showBatch && client && (
+      {showBatch && clientId && (
         <BatchPaymentModal
           isOpen={showBatch}
           onClose={() => setShowBatch(false)}
-          clientId={client.id}
-          clientName={client.name}
+          clientId={clientId}
+          clientName={client?.name || 'Cliente'}
           openCredits={openCredits}
         />
       )}

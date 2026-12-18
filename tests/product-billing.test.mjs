@@ -97,7 +97,8 @@ test('administrator can save a restricted product and reopen the persisted check
 
 test('POS keeps restricted products selectable and disables fiscal voucher choices', async t => {
   const h = await mount(t, 'POSPage', true);
-  const product = h.tree.root.findAllByType('button').find(button => text(button).includes('Producto de prueba') && text(button).includes('Stock:'));
+  // The grid card is a div with role="button" (it contains its own info button).
+  const product = h.tree.root.findAll(node => typeof node.type === 'string' && node.props.role === 'button').find(card => text(card).includes('Producto de prueba') && text(card).includes('Stock:'));
   assert.ok(product, 'Restricted product stays available in the POS');
   await act(async () => product.props.onClick()); await h.settle();
   await h.click('Cobrar');

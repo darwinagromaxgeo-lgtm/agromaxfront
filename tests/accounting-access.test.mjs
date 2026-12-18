@@ -27,7 +27,7 @@ test('accounting navigation includes consultation and excludes creation, editing
 async function mount(t,relative,role='CONTABILIDAD',initialRoute='/',receipt=null,cashRegister=null,credits=[]){
  const reads=[],writes=[],downloads=[];const auth={user:{role,branchAssignments:[{branchId:id,role}]},selectedBranch:{id,name:'Sausal',companyIds:[id],defaultCompanyId:id}};
  const wrap=data=>({data:{data}});
- const api={get:async route=>{reads.push(route);if(route==='/clients'&&credits.length)return wrap({data:[{id,name:'Cliente con crédito',isActive:true}],total:1});if(route==='/credits'||route==='/credits/client/'+id)return wrap({data:credits,total:credits.length});if(route==='/credits/'+id)return wrap(credits.find(credit=>credit.id===id));if(route==='/companies')return wrap([{id,name:'Empresa de prueba',ruc:'20600000001',isActive:true}]);if(['/categories','/units','/price-tiers','/payment-methods','/payment-agreements','/product-lots','/product-lots/expiring'].includes(route)||route.startsWith('/stock/alerts/'))return wrap([]);if(route==='/cash-registers/today')return wrap(cashRegister);if(route==='/cash-registers')return wrap({data:cashRegister?[cashRegister]:[],total:cashRegister?1:0});if(route==='/cash-registers/'+id)return wrap(cashRegister);if(receipt && route==='/billing/documents')return wrap({data:[receipt],total:1});if(receipt && route==='/billing/documents/'+receipt.id)return wrap(receipt);if(route==='/billing/status')return wrap({ready:true,environment:'beta',supportedDocumentTypes:['FACTURA','BOLETA'],creditNotes:{ready:true}});if(route==='/accounts-payable/alerts')return wrap({overdue:[],upcoming:[]});return wrap({data:[],total:0});}};
+ const api={get:async route=>{reads.push(route);if(route==='/clients'&&credits.length)return wrap({data:[{id,name:'Cliente con crédito',isActive:true}],total:1});if(route==='/clients/'+id&&credits.length)return wrap({id,name:'Cliente con crédito',isActive:true});if(route==='/credits'||route==='/credits/client/'+id)return wrap({data:credits,total:credits.length});if(route==='/credits/'+id)return wrap(credits.find(credit=>credit.id===id));if(route==='/companies')return wrap([{id,name:'Empresa de prueba',ruc:'20600000001',isActive:true}]);if(['/categories','/units','/price-tiers','/payment-methods','/payment-agreements','/product-lots','/product-lots/expiring'].includes(route)||route.startsWith('/stock/alerts/'))return wrap([]);if(route==='/cash-registers/today')return wrap(cashRegister);if(route==='/cash-registers')return wrap({data:cashRegister?[cashRegister]:[],total:cashRegister?1:0});if(route==='/cash-registers/'+id)return wrap(cashRegister);if(receipt && route==='/billing/documents')return wrap({data:[receipt],total:1});if(receipt && route==='/billing/documents/'+receipt.id)return wrap(receipt);if(route==='/billing/status')return wrap({ready:true,environment:'beta',supportedDocumentTypes:['FACTURA','BOLETA'],creditNotes:{ready:true}});if(route==='/accounts-payable/alerts')return wrap({overdue:[],upcoming:[]});return wrap({data:[],total:0});}};
  for(const method of ['post','put','patch','delete'])api[method]=async(...args)=>{writes.push([method,...args]);throw Error('Unexpected mutation');};
  const cache=new Map();
  const load=filename=>{
@@ -159,8 +159,8 @@ test('sellers consult credit balances, individual detail and client history with
  const h=await mount(t,'modules/credits/pages/CreditsPage','VENDEDOR','/credits',null,null,[credit]);
  assert.ok(h.reads.includes('/credits')); assert.ok(text(h.tree.root).includes('Cliente con crédito')); assert.ok(text(h.tree.root).includes('100.00'));
  await act(async()=>h.tree.root.findByProps({role:'button',tabIndex:0}).props.onClick());await h.settle();
- for(const label of h.buttons())assert.doesNotMatch(label,/Registrar abono|Editar|Eliminar/);
- assert.equal(h.tree.root.findAllByType('button').some(button=>/Editar crédito|Eliminar crédito/.test(button.props.title||'')),false);
+ for(const label of h.buttons())assert.doesNotMatch(label,/Registrar abono|Editar|Eliminar|Anular/);
+ assert.equal(h.tree.root.findAllByType('button').some(button=>/Editar crédito|Eliminar crédito|Anular crédito/.test(button.props.title||'')),false);
  const detail=h.tree.root.findAllByType('button').find(button=>button.props.title==='Ver detalle');assert.ok(detail);
  await act(async()=>detail.props.onClick());await h.settle();
  assert.ok(h.reads.includes('/credits/'+id));assert.ok(text(h.tree.root).includes('Historial de abonos'));assert.ok(text(h.tree.root).includes('Administrador'));
@@ -176,6 +176,6 @@ test('administrators retain credit collection and editing actions',async t=>{
  const h=await mount(t,'modules/credits/pages/CreditsPage','ADMIN','/credits',null,null,[credit]);
  assert.ok(h.buttons().some(label=>label.includes('Registrar abono')));
  await act(async()=>h.tree.root.findByProps({role:'button',tabIndex:0}).props.onClick());await h.settle();
- const buttons=h.tree.root.findAllByType('button');assert.ok(buttons.some(button=>button.props.title==='Editar crédito'));assert.ok(buttons.some(button=>button.props.title==='Eliminar crédito'));
+ const buttons=h.tree.root.findAllByType('button');assert.ok(buttons.some(button=>button.props.title==='Editar crédito'));assert.ok(buttons.some(button=>button.props.title==='Anular crédito y sus ventas'));
  assert.equal(h.writes.length,0);
 });

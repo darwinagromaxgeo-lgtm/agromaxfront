@@ -54,6 +54,8 @@ const agStatusLabel: Record<string, string> = {
 
 const cleanDesc = (desc: string) => desc.replace(/\s*\[.*?\]\s*$/, '');
 
+const FETCH_LIMIT = 500;
+
 export function InvoicesPage() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('purchases');
   const [viewMode, setViewMode] = useState<ViewMode>('list');
@@ -64,12 +66,14 @@ export function InvoicesPage() {
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
 
   const { data: purchasesData, isLoading: purchasesLoading } = usePurchases({
-    startDate, endDate, limit: 500, page: 1,
+    startDate, endDate, limit: FETCH_LIMIT, page: 1,
   });
 
   const { data: registersData, isLoading: registersLoading } = useCashRegisters({
-    startDate, endDate, limit: 500, page: 1,
+    startDate, endDate, limit: FETCH_LIMIT, page: 1,
   });
+  // Solo se consulta una página grande: si el rango tiene más registros, los totales quedan incompletos.
+  const truncated = ((purchasesData as any)?.total ?? 0) > FETCH_LIMIT || ((registersData as any)?.total ?? 0) > FETCH_LIMIT;
 
   const { data: agreementsRaw = [], isLoading: agreementsLoading } = usePaymentAgreements();
 
@@ -280,7 +284,7 @@ export function InvoicesPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
         <h1 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
-          <Receipt size={24} /> Facturas y Boletas
+          <Receipt size={24} /> Documentos de compras
         </h1>
         <button
           onClick={downloadExcel}
@@ -291,6 +295,12 @@ export function InvoicesPage() {
           {purchasesLoading || registersLoading ? 'Cargando datos...' : 'Descargar Excel'}
         </button>
       </div>
+
+      {truncated && (
+        <p role="alert" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          El rango tiene más de {FETCH_LIMIT} compras o cajas y solo se muestran las primeras {FETCH_LIMIT}. Los totales y el Excel pueden estar incompletos: acorta el rango de fechas.
+        </p>
+      )}
 
       {/* Filters */}
       <div className="bg-white rounded-lg border p-4 mb-4">

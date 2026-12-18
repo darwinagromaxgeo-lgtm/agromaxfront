@@ -1,4 +1,5 @@
 import { restrictedBillingProducts } from '../../../shared/utils/productBilling';
+import { useUnsavedChanges } from '../../../shared/hooks/useUnsavedChanges';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useProducts } from '../../products/hooks/useProducts';
 import { useCategories } from '../../categories/hooks/useCategories';
@@ -11,7 +12,7 @@ import { useCreateQuote, useQuote, useConvertQuote } from '../../quotes/hooks/us
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePOSStock } from '../hooks/usePOSStock';
-import { Search, Plus, Minus, Trash2, Package, X, ShoppingCart, CreditCard, User, Pencil, Tag, ScrollText, Landmark, ChevronDown, LayoutGrid, List, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Search, Plus, Minus, Trash2, Package, X, ShoppingCart, CreditCard, User, Pencil, Tag, ScrollText, Landmark, ChevronDown, LayoutGrid, List, AlertTriangle, RefreshCw, Lock, Unlink, SlidersHorizontal, Building2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import type { Product, ProductPrice, Category, Company, Client, PriceTier, PaymentMethod, CreditAccount, ProductLot, Sale } from '../../../shared/types';
 import { productLotService } from '../../stock/services/productLotService';
@@ -86,6 +87,27 @@ function resolvePrice(product: Product, tierId: string, companyId: string, branc
 }
 
 const BROWSE_LIMIT = 24;
+
+/** Fecha local (YYYY-MM-DD) desplazada `days` días; evita el corrimiento de toISOString(). */
+function localDay(days = 0): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Base imponible e IGV de precios con IGV incluido; exonerado/inafecto no llevan IGV. */
+function taxBreakdown(lines: { subtotal: number; taxType?: string; taxRate?: number }[], total: number) {
+  const baseCents = lines.reduce((sum, item) => sum + (item.taxType === 'GRAVADO' ? Math.round(Math.round(item.subtotal * 100) / (1 + (item.taxRate ?? IGV_RATE))) : Math.round(item.subtotal * 100)), 0);
+  const base = baseCents / 100;
+  return { base, tax: Math.round((total - base) * 100) / 100 };
+}
+
+/** Montos rápidos de efectivo recibido a partir del total. */
+function quickCashAmounts(total: number): number[] {
+  if (total <= 0) return [];
+  const steps = [Math.ceil(total), Math.ceil(total / 10) * 10, Math.ceil(total / 20) * 20, Math.ceil(total / 50) * 50, Math.ceil(total / 100) * 100, Math.ceil(total / 200) * 200];
+  return [...new Set(steps)].filter(value => value > total + 0.009).slice(0, 4);
+}
 
 export function POSPage() {
   const { selectedBranch, user } = useAuth();
@@ -197,16 +219,15 @@ export function POSPage() {
   const [companyId, setCompanyId] = useState<string>('');
   const [tierId, setTierId] = useState<string>('');
   const [cart, setCart] = useState<CartItem[]>([]);
+  useUnsavedChanges(cart.length > 0, 'Hay productos en el carrito del POS que se perderán.');
   const [showCheckout, setShowCheckout] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [showQuoteModal, setShowQuoteModal] = useState(false);
   const [infoProductId, setInfoProductId] = useState<string | null>(null);
   const [quoteClientId, setQuoteClientId] = useState('');
   const [quoteClientName, setQuoteClientName] = useState('');
-  const [quoteValidUntil, setQuoteValidUntil] = useState(() => {
-    const d = new Date(); d.setDate(d.getDate() + 15);
-    return d.toISOString().slice(0, 10);
-  });
+  const [quoteValidUntil, setQuoteValidUntil] = useState(() => localDay(15));
+  const [showFilters, setShowFilters] = useState(false);
   const [quoteNotes, setQuoteNotes] = useState('');
   const createQuote = useCreateQuote();
   const convertQuote = useConvertQuote();
@@ -222,6 +243,11 @@ export function POSPage() {
     return list.filter((p) => p.isActive && p.catalogStatus !== 'PENDING_REVIEW' && p.taxType !== 'PENDIENTE');
   }, [fromQuoteId, allProductsData, products]);
   const [sourceQuoteId, setSourceQuoteId] = useState<string>('');
+  const [sourceQuoteNumber, setSourceQuoteNumber] = useState<string>('');
+  // Cotizaciones ya cargadas en esta visita: evita que el carrito se vuelva a llenar
+  // mientras el parámetro ?fromQuote todavía está en la URL (tras convertir o desvincular).
+  const handledQuoteRef = useRef<string>('');
+  const quoteLocked = !!sourceQuoteId;
   const [clientId, setClientId] = useState<string>('');
   const [voucherType, setVoucherType] = useState<'NONE' | 'BOLETA' | 'FACTURA'>('NONE');
   const [recipient, setRecipient] = useState<RecipientFormState>(() => recipientFormFromParty());
@@ -322,7 +348,8 @@ export function POSPage() {
 
   // Preload cart from quote (if ?fromQuote=... param)
   useEffect(() => {
-    if (!preloadedQuote || !allProducts.length || sourceQuoteId === preloadedQuote.id) return;
+    if (!preloadedQuote || !allProducts.length || handledQuoteRef.current === preloadedQuote.id) return;
+    handledQuoteRef.current = preloadedQuote.id;
     if (preloadedQuote.status === 'CONVERTED' || preloadedQuote.status === 'REJECTED') {
       toast.error('Esta cotización ya no puede convertirse');
       navigate('/quotes');
@@ -346,8 +373,30 @@ export function POSPage() {
     });
     setCart(items);
     setSourceQuoteId(preloadedQuote.id);
+    setSourceQuoteNumber(preloadedQuote.quoteNumber || '');
     toast.success(`Cotización ${preloadedQuote.quoteNumber} cargada`);
-  }, [preloadedQuote, allProducts, sourceQuoteId, navigate]);
+  }, [preloadedQuote, allProducts, navigate]);
+  useEffect(() => { if (!fromQuoteId) handledQuoteRef.current = ''; }, [fromQuoteId]);
+
+  const blockedByQuote = () => {
+    if (!quoteLocked) return false;
+    toast.error('El carrito está bloqueado por la cotización. Desvincúlala para modificarlo.');
+    return true;
+  };
+  const unlinkQuote = () => {
+    setSearchParams({});
+    setSourceQuoteId('');
+    setSourceQuoteNumber('');
+    if (!canChangePrice) {
+      // Sin permiso para precios manuales: se vuelven a usar los precios configurados.
+      setCart(prev => prev.map(item => {
+        const product = allProducts.find(p => p.id === item.productId);
+        const price = product ? resolvePrice(product, item.tierOverride || tierId, companyId, selectedBranch?.id) : undefined;
+        return price == null ? item : { ...item, unitPrice: price, isCustomPrice: false };
+      }));
+    }
+    toast.success('Cotización desvinculada: ahora es una venta normal y puedes editar el carrito');
+  };
 
   // Defaults once data loads
   useEffect(() => {
@@ -418,6 +467,7 @@ export function POSPage() {
   const cartQty = (productId: string) => cart.find((i) => i.productId === productId)?.quantity || 0;
 
   const addToCart = (product: Product) => {
+    if (blockedByQuote()) return;
     if (!companyId) { toast.error('Selecciona una empresa'); return; }
     if (!tierId) { toast.error('Selecciona un rango de precio'); return; }
     const price = resolvePrice(product, tierId, companyId, selectedBranch?.id);
@@ -493,6 +543,7 @@ export function POSPage() {
   };
 
   const updateQty = (productId: string, delta: number) => {
+    if (blockedByQuote()) return;
     if (delta > 0) {
       const item = cart.find(i => i.productId === productId);
       const maxQty = item?.lotId ? (item.lotCurrentQty ?? stockByProduct[productId] ?? 0) : (stockByProduct[productId] ?? 0);
@@ -512,6 +563,7 @@ export function POSPage() {
   };
 
   const setQty = (productId: string, value: number) => {
+    if (blockedByQuote()) return;
     if (isNaN(value) || value <= 0) { removeFromCart(productId); return; }
     const item = cart.find(i => i.productId === productId);
     const maxQty = item?.lotId ? (item.lotCurrentQty ?? stockByProduct[productId] ?? 0) : (stockByProduct[productId] ?? 0);
@@ -523,12 +575,14 @@ export function POSPage() {
   };
 
   const removeFromCart = (productId: string) => {
+    if (blockedByQuote()) return;
     setCart((prev) => prev.filter((i) => i.productId !== productId));
   };
 
-  const clearCart = () => setCart([]);
+  const clearCart = () => { if (!blockedByQuote()) setCart([]); };
 
   const setItemTier = (productId: string, newTierId: string) => {
+    if (blockedByQuote()) return;
     setCart((prev) =>
       prev.map((i) => {
         if (i.productId !== productId) return i;
@@ -551,7 +605,7 @@ export function POSPage() {
   };
 
   const setItemCustomPrice = (productId: string, price: number) => {
-    if (!canChangePrice) return;
+    if (!canChangePrice || blockedByQuote()) return;
     setCart((prev) =>
       prev.map((i) =>
         i.productId === productId
@@ -564,13 +618,12 @@ export function POSPage() {
   const [editingPriceFor, setEditingPriceFor] = useState<string | null>(null);
 
   const subtotal = checkoutTotal(cart);
-  const igv = subtotal * IGV_RATE;
   const total = subtotal;
+  const cartTax = taxBreakdown(cart.map(item => ({ subtotal: item.quantity * item.unitPrice, taxType: item.taxType || 'GRAVADO', taxRate: IGV_RATE })), total);
   const creditPayment = creditCheckout(total, hasInitialPayment, initialPaymentAmount, initialPaymentMethodId);
   const selectedCredit = (openCredits as CreditAccount[] | undefined)?.find(credit => credit.id === creditAccountId);
-  const headerLines = checkoutResult?.sale.items || cart.map(item => ({ subtotal: item.quantity * item.unitPrice, taxType: item.taxType || 'GRAVADO', taxRate: IGV_RATE }));
-  const headerBase = headerLines.reduce((sum, item) => sum + (item.taxType === 'GRAVADO' ? Math.round(Math.round(item.subtotal * 100) / (1 + (item.taxRate ?? IGV_RATE))) : Math.round(item.subtotal * 100)), 0) / 100;
-  const headerTax = Math.round(((checkoutResult?.sale.total ?? total) - headerBase) * 100) / 100;
+  const { base: headerBase, tax: headerTax } = checkoutResult ? taxBreakdown(checkoutResult.sale.items, checkoutResult.sale.total) : cartTax;
+  const headerItemCount = checkoutResult?.sale.items.length ?? cart.length;
 
   const openCheckout = () => {
     if (cart.length === 0) {
@@ -588,7 +641,7 @@ export function POSPage() {
     setHasInitialPayment(false);
     setInitialPaymentAmount('');
     setInitialPaymentMethodId(paymentMethodId);
-    setSplitPayments([{ paymentMethodId, amount: 0 }]);
+    setSplitPayments([{ paymentMethodId, amount: Math.round(total * 100) / 100 }]);
     setRecipient(recipientFormFromParty(selectedParty(clientId), voucherType === 'FACTURA' ? 'FACTURA' : 'BOLETA'));
     setCheckoutResult(null); setShowCheckout(true);
   };
@@ -667,6 +720,9 @@ export function POSPage() {
     }
     checkoutLock.current = true; setCheckoutBusy(true);
     let savedSale: Sale | undefined;
+    // Los hooks de mutación ya muestran su propio aviso de error; aquí no se repite.
+    let mutationFailed = false;
+    const markFailed = (error: unknown): never => { mutationFailed = true; throw error; };
     try {
       if (sourceQuoteId) {
         savedSale = await convertQuote.mutateAsync({
@@ -680,7 +736,7 @@ export function POSPage() {
             creditName: isCredit && creditAccountId === 'new' ? creditName.trim() : undefined,
             payments: payloadPayments,
           },
-        });
+        }).catch(markFailed);
       } else {
         savedSale = await createSale.mutateAsync({
           clientId: clientId || undefined,
@@ -697,7 +753,7 @@ export function POSPage() {
             ...(i.lotId ? { lotId: i.lotId } : {}),
           })),
           payments: payloadPayments,
-        } as any);
+        } as any).catch(markFailed);
       }
       if (!savedSale?.id) throw new Error('No se recibió la referencia de la venta. Revisa Ventas antes de repetir el registro.');
       const note = voucherType === 'NONE' ? saleNoteDocument({ sale: savedSale, companies, products: allProducts, client: clients.find(client => client.id === savedSale!.clientId), branchId: selectedBranch?.id || '' }) : undefined;
@@ -712,15 +768,16 @@ export function POSPage() {
       setHasInitialPayment(false);
       setInitialPaymentAmount('');
       if (sourceQuoteId) {
-        setSourceQuoteId('');
         setSearchParams({});
+        setSourceQuoteId('');
+        setSourceQuoteNumber('');
       }
       if (voucherType !== 'NONE' && receiver) await emitCheckoutDocuments(savedSale.id, voucherType, receiver, updateResultDocuments, !isCredit, savedSale.total);
     } catch (error) {
       if (savedSale?.id) {
         const documents = await checkoutDocuments(savedSale.id).catch(() => []);
         setCheckoutResult(previous => previous ? { ...previous, documents, error: billingError(error) } : { sale: savedSale!, voucherType, receiver, documents, error: billingError(error) });
-      } else toast.error(billingError(error));
+      } else if (!mutationFailed) toast.error(billingError(error));
     } finally { checkoutLock.current = false; setCheckoutBusy(false); }
   };
 
@@ -764,15 +821,15 @@ export function POSPage() {
                 <button onClick={() => setViewMode('grid')} className={`p-1.5 rounded-lg transition-colors ${viewMode === 'grid' ? 'bg-white shadow-sm text-primary-600' : 'text-gray-400 hover:text-gray-600'}`} title="Vista tarjetas"><LayoutGrid size={15} /></button>
                 <button onClick={() => setViewMode('list')} className={`p-1.5 rounded-lg transition-colors ${viewMode === 'list' ? 'bg-white shadow-sm text-primary-600' : 'text-gray-400 hover:text-gray-600'}`} title="Vista lista"><List size={15} /></button>
               </div>
-              <select value={companyId} onChange={(e) => setCompanyId(e.target.value)}
-                className="text-sm bg-white border border-gray-200 rounded-xl px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-primary-500 max-w-[90px] sm:max-w-none">
-                {companies.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
-              </select>
+              <button type="button" onClick={() => setShowFilters(value => !value)} aria-expanded={showFilters} aria-label="Filtros por ingrediente activo y control" className={`sm:hidden relative rounded-lg border p-2 ${showFilters ? 'border-primary-300 bg-primary-50 text-primary-700' : 'border-gray-200 bg-white text-gray-500'}`}>
+                <SlidersHorizontal size={16} />
+                {(ingredientFilter || controlFilter) && <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-primary-600" />}
+              </button>
             </div>
           </div>
 
-          {/* Fila 2: ingrediente activo + control */}
-          <div className="flex items-center gap-2">
+          {/* Fila 2: ingrediente activo + control (en móvil, tras el botón Filtros) */}
+          <div className={`${showFilters || ingredientFilter || controlFilter ? 'flex' : 'hidden'} sm:flex items-center gap-2`}>
             <div className="relative flex-1 min-w-0">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
               <input value={ingredientFilter} onChange={(e) => setIngredientFilter(e.target.value)}
@@ -937,7 +994,7 @@ export function POSPage() {
                           {hasInfo && (
                             <button
                               onClick={() => setInfoProductId(showingInfo ? null : p.id)}
-                              className={`w-7 h-7 rounded-full text-[11px] font-bold flex items-center justify-center transition-colors ${showingInfo ? 'bg-yellow-500 text-white' : 'bg-yellow-400 text-yellow-900 hover:bg-yellow-500'}`}
+                              className={`w-10 h-10 lg:w-7 lg:h-7 rounded-full text-[11px] font-bold flex items-center justify-center transition-colors ${showingInfo ? 'bg-yellow-500 text-white' : 'bg-yellow-400 text-yellow-900 hover:bg-yellow-500'}`}
                               title="Ver datos del producto"
                             >
                               ?
@@ -946,7 +1003,8 @@ export function POSPage() {
                           {qty > 0 && (
                             <button
                               onClick={() => updateQty(p.id, -1)}
-                              className="w-7 h-7 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-100 transition-colors"
+                              aria-label={`Quitar una unidad de ${p.name}`}
+                              className="w-10 h-10 lg:w-7 lg:h-7 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:bg-gray-100 transition-colors"
                             >
                               <Minus size={13} />
                             </button>
@@ -957,7 +1015,8 @@ export function POSPage() {
                               addToCart(p);
                             }}
                             disabled={isOutOfStock}
-                            className="w-7 h-7 rounded-lg bg-primary-600 text-white flex items-center justify-center hover:bg-primary-700 disabled:opacity-40 transition-colors"
+                            aria-label={`Agregar ${p.name}`}
+                            className="w-10 h-10 lg:w-7 lg:h-7 rounded-lg bg-primary-600 text-white flex items-center justify-center hover:bg-primary-700 disabled:opacity-40 transition-colors"
                           >
                             <Plus size={13} />
                           </button>
@@ -983,7 +1042,7 @@ export function POSPage() {
             )}
             {/* ── GRID VIEW ── */}
             {viewMode === 'grid' && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-4">
               {filteredProducts.map((p) => {
                 const price = tierId && companyId ? resolvePrice(p, tierId, companyId, selectedBranch?.id) : undefined;
                 const qty = cartQty(p.id);
@@ -1004,18 +1063,26 @@ export function POSPage() {
                 const showingInfo = infoProductId === p.id;
                 const hasInfo = ings.length > 0 || !!p.control || !!p.dosis || !!p.location;
 
+                const activateCard = () => {
+                  if (showingInfo) { setInfoProductId(null); return; }
+                  if (available <= 0) {
+                    toast.error(`Sin stock disponible para ${p.name}`);
+                    return;
+                  }
+                  addToCart(p);
+                };
                 return (
-                  <button
+                  <div
                     key={p.id}
-                    onClick={() => {
-                      if (showingInfo) { setInfoProductId(null); return; }
-                      if (available <= 0) {
-                        toast.error(`Sin stock disponible para ${p.name}`);
-                        return;
-                      }
-                      addToCart(p);
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Agregar ${p.name}`}
+                    onClick={activateCard}
+                    onKeyDown={(event) => {
+                      if (event.target !== event.currentTarget) return;
+                      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activateCard(); }
                     }}
-                    className={`relative bg-white rounded-xl shadow-card p-4 text-left hover:shadow-card-hover hover:-translate-y-0.5 transition-all group ${isOutOfStock ? 'opacity-70' : ''}`}
+                    className={`relative cursor-pointer bg-white rounded-xl shadow-card p-3 sm:p-4 text-left hover:shadow-card-hover hover:-translate-y-0.5 transition-all group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${isOutOfStock ? 'opacity-70' : ''}`}
                   >
                     {qty > 0 && !showingInfo && (
                       <span className="absolute top-2 left-2 z-10 bg-primary-600 text-white text-xs font-bold rounded-full w-6 h-6 flex items-center justify-center">
@@ -1079,7 +1146,7 @@ export function POSPage() {
                       </div>
                     )}
 
-                    <div className="relative w-full aspect-square rounded-lg bg-primary-50 text-primary-700 flex items-center justify-center mb-3 group-hover:bg-primary-100 transition-colors overflow-hidden">
+                    <div className="relative w-full aspect-[4/3] sm:aspect-square rounded-lg bg-primary-50 text-primary-700 flex items-center justify-center mb-3 group-hover:bg-primary-100 transition-colors overflow-hidden">
                       {p.imageUrl
                         ? <img src={p.imageUrl} alt={p.name} className="absolute inset-0 w-full h-full object-cover" />
                         : <Package size={32} />
@@ -1088,7 +1155,8 @@ export function POSPage() {
                       {hasInfo && (
                         <button
                           onClick={e => { e.stopPropagation(); setInfoProductId(showingInfo ? null : p.id); }}
-                          className={`absolute bottom-1.5 right-1.5 w-6 h-6 rounded-full text-[11px] font-bold flex items-center justify-center transition-colors shadow-sm ${showingInfo ? 'bg-yellow-500 text-white' : 'bg-yellow-400 text-yellow-900 hover:bg-yellow-500'}`}
+                          aria-label={`Ver datos de ${p.name}`}
+                          className={`absolute bottom-1 right-1 w-9 h-9 lg:bottom-1.5 lg:right-1.5 lg:w-6 lg:h-6 rounded-full text-[11px] font-bold flex items-center justify-center transition-colors shadow-sm ${showingInfo ? 'bg-yellow-500 text-white' : 'bg-yellow-400 text-yellow-900 hover:bg-yellow-500'}`}
                           title="Ver ingredientes activos"
                         >
                           ?
@@ -1106,7 +1174,7 @@ export function POSPage() {
                         <Plus size={14} />
                       </span>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -1139,7 +1207,7 @@ export function POSPage() {
       </div>
 
       {/* Cart panel — fixed drawer on mobile, static panel on desktop */}
-      <aside className={`fixed top-0 bottom-16 right-0 z-40 w-[85vw] max-w-sm bg-white border-l border-gray-200 flex flex-col transform transition-transform duration-300 ease-in-out lg:static lg:top-auto lg:bottom-auto lg:w-96 xl:w-[440px] 2xl:w-[500px] lg:max-w-none lg:z-auto lg:translate-x-0 ${cartOpen ? 'translate-x-0' : 'translate-x-full'}`}>
+      <aside className={`fixed top-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] right-0 z-40 w-[85vw] max-w-sm bg-white border-l border-gray-200 flex flex-col transform transition-transform duration-300 ease-in-out lg:static lg:top-auto lg:bottom-auto lg:w-96 xl:w-[440px] 2xl:w-[500px] lg:max-w-none lg:z-auto lg:translate-x-0 ${cartOpen ? 'translate-x-0' : 'translate-x-full'}`}>
         <div className="px-5 py-4 border-b border-gray-100">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
@@ -1152,29 +1220,59 @@ export function POSPage() {
               </div>
             </div>
             <div className="flex items-center gap-2">
-              {cart.length > 0 && (
+              {cart.length > 0 && !quoteLocked && (
                 <button
                   onClick={clearCart}
-                  className="text-sm text-gray-400 hover:text-red-500 transition-colors"
+                  className="text-sm text-gray-500 hover:text-red-500 transition-colors px-3 py-2.5 lg:p-0 rounded-lg"
                 >
                   Limpiar
                 </button>
               )}
               <button
                 onClick={() => setCartOpen(false)}
-                className="lg:hidden text-gray-400 hover:text-gray-600 p-1 rounded-lg hover:bg-gray-100 transition-colors"
+                aria-label="Cerrar carrito"
+                className="lg:hidden text-gray-400 hover:text-gray-600 p-2.5 rounded-lg hover:bg-gray-100 transition-colors"
               >
                 <X size={18} />
               </button>
             </div>
           </div>
+          {quoteLocked && (
+            <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              <div className="flex items-start gap-2">
+                <Lock size={16} className="mt-0.5 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">Cotización {sourceQuoteNumber} cargada</p>
+                  <p className="text-xs mt-0.5">Se venderá tal como se cotizó: productos, cantidades y precios están bloqueados.</p>
+                </div>
+              </div>
+              <button type="button" onClick={unlinkQuote} className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100">
+                <Unlink size={14} /> Desvincular y editar como venta normal
+              </button>
+            </div>
+          )}
+          <div className="flex items-center gap-2 mb-2">
+            <Building2 size={16} className="text-gray-400" />
+            <span className="text-sm text-gray-500 shrink-0 w-14">Empresa:</span>
+            <select
+              value={companyId}
+              onChange={(e) => setCompanyId(e.target.value)}
+              disabled={quoteLocked}
+              aria-label="Empresa"
+              title={quoteLocked ? 'La empresa viene de la cotización' : undefined}
+              className="flex-1 min-w-0 text-sm bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:bg-white disabled:opacity-70"
+            >
+              {companies.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
+            </select>
+          </div>
           <div className="flex items-center gap-2">
             <Tag size={16} className="text-gray-400" />
-            <span className="text-sm text-gray-500 shrink-0">Rango:</span>
+            <span className="text-sm text-gray-500 shrink-0 w-14">Rango:</span>
             <select
               value={tierId}
               onChange={(e) => setTierId(e.target.value)}
-              className="flex-1 text-sm bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:bg-white"
+              aria-label="Rango de precio"
+              className="flex-1 min-w-0 text-sm bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:bg-white"
             >
               {tiers.map((t) => (
                 <option key={t.id} value={t.id}>{t.name}</option>
@@ -1226,12 +1324,15 @@ export function POSPage() {
                         </div>
                       )}
                     </div>
-                    <button
-                      onClick={() => removeFromCart(item.productId)}
-                      className="text-gray-300 hover:text-red-500 transition-colors flex-shrink-0 p-1"
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    {!quoteLocked && (
+                      <button
+                        onClick={() => removeFromCart(item.productId)}
+                        aria-label={`Quitar ${item.name} del carrito`}
+                        className="text-gray-400 hover:text-red-500 transition-colors flex-shrink-0 p-3 -m-2 lg:p-1 lg:m-0"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
                   </div>
                   {/* Fila 2: precio · unidad · tier | controles cantidad */}
                   <div className="flex items-center justify-between gap-2 mt-2 pl-10">
@@ -1242,7 +1343,8 @@ export function POSPage() {
                       <span className="text-xs text-gray-400">· {item.unit}</span>
                       <button
                         onClick={() => setEditingPriceFor(isEditing ? null : item.productId)}
-                        className={`text-[11px] px-1.5 py-0.5 rounded-md font-medium transition-colors flex items-center gap-0.5 ${
+                        disabled={quoteLocked}
+                        className={`text-[11px] px-2 py-2 lg:px-1.5 lg:py-0.5 disabled:cursor-default disabled:hover:bg-transparent rounded-md font-medium transition-colors flex items-center gap-0.5 ${
                           isOverridden
                             ? 'bg-primary-100 text-primary-700 hover:bg-primary-200'
                             : 'text-gray-400 hover:text-primary-600 hover:bg-gray-100'
@@ -1255,7 +1357,9 @@ export function POSPage() {
                     <div className="flex items-center gap-1.5 flex-shrink-0">
                       <button
                         onClick={() => updateQty(item.productId, -1)}
-                        className="w-7 h-7 rounded-md bg-white border border-gray-200 text-gray-500 hover:bg-gray-100 flex items-center justify-center"
+                        disabled={quoteLocked}
+                        aria-label={`Quitar una unidad de ${item.name}`}
+                        className="w-10 h-10 lg:w-7 lg:h-7 rounded-md bg-white border border-gray-200 text-gray-500 hover:bg-gray-100 flex items-center justify-center disabled:opacity-40"
                       >
                         <Minus size={12} />
                       </button>
@@ -1265,17 +1369,21 @@ export function POSPage() {
                         value={item.quantity}
                         onChange={(e) => setQty(item.productId, parseFloat(e.target.value))}
                         onFocus={(e) => e.target.select()}
-                        className="text-sm font-semibold w-10 text-center border border-gray-200 rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-primary-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        disabled={quoteLocked}
+                        aria-label={`Cantidad de ${item.name}`}
+                        className="text-sm font-semibold w-12 h-10 lg:w-10 lg:h-7 text-center disabled:bg-gray-100 border border-gray-200 rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-primary-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                       />
                       <button
                         onClick={() => updateQty(item.productId, 1)}
-                        className="w-7 h-7 rounded-md bg-primary-600 text-white hover:bg-primary-700 flex items-center justify-center"
+                        disabled={quoteLocked}
+                        aria-label={`Agregar una unidad de ${item.name}`}
+                        className="w-10 h-10 lg:w-7 lg:h-7 rounded-md bg-primary-600 text-white hover:bg-primary-700 flex items-center justify-center disabled:opacity-40"
                       >
                         <Plus size={12} />
                       </button>
                     </div>
                   </div>
-                  {isEditing && (
+                  {isEditing && !quoteLocked && (
                     <div className="mt-3 pt-3 border-t border-gray-200 space-y-2">
                       <div className="text-[11px] text-gray-500 font-medium">Cambiar rango de precio</div>
                       <div className="flex flex-wrap gap-1">
@@ -1349,11 +1457,11 @@ export function POSPage() {
           <div className="border-t border-gray-100 px-5 py-4 space-y-2">
             <div className="flex justify-between text-base text-gray-600">
               <span>Subtotal</span>
-              <span className="font-medium">S/ {(subtotal / (1 + IGV_RATE)).toFixed(2)}</span>
+              <span className="font-medium">S/ {cartTax.base.toFixed(2)}</span>
             </div>
             <div className="flex justify-between text-base text-gray-600">
               <span>IGV (18%)</span>
-              <span className="font-medium">S/ {(subtotal - subtotal / (1 + IGV_RATE)).toFixed(2)}</span>
+              <span className="font-medium">S/ {cartTax.tax.toFixed(2)}</span>
             </div>
             <div className="flex justify-between items-baseline pt-2 border-t border-gray-100">
               <span className="text-base font-semibold text-gray-700">Total</span>
@@ -1365,7 +1473,8 @@ export function POSPage() {
                   if (cart.length === 0) { toast.error('El carrito está vacío'); return; }
                   setShowQuoteModal(true);
                 }}
-                className="flex-1 mt-2 py-3 bg-white border border-primary-600 text-primary-700 rounded-xl hover:bg-primary-50 font-semibold transition-colors flex items-center justify-center gap-2"
+                disabled={quoteLocked}
+                className="flex-1 mt-2 disabled:opacity-40 disabled:cursor-not-allowed py-3 bg-white border border-primary-600 text-primary-700 rounded-xl hover:bg-primary-50 font-semibold transition-colors flex items-center justify-center gap-2"
                 title="Guardar como cotización"
               >
                 <ScrollText size={18} />
@@ -1416,7 +1525,7 @@ export function POSPage() {
               )}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">Válida hasta</label>
-                <input type="date" value={quoteValidUntil} onChange={(e) => setQuoteValidUntil(e.target.value)} className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-500" />
+                <input type="date" min={localDay(0)} value={quoteValidUntil} onChange={(e) => setQuoteValidUntil(e.target.value)} className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-500" />
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">Observaciones <span className="text-gray-400 font-normal">(opcional)</span></label>
@@ -1564,18 +1673,18 @@ export function POSPage() {
       )}
 
       {showCheckout && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center sm:p-4">
           <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={closeCheckout} />
-          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-xl flex flex-col max-h-[92vh]">
+          <div role="dialog" aria-modal="true" aria-label="Cobrar venta" className="relative bg-white sm:rounded-2xl shadow-2xl w-full sm:max-w-xl flex flex-col h-full sm:h-auto sm:max-h-[92vh]">
 
             {/* Header */}
-            <div className="bg-primary-600 rounded-t-2xl px-6 py-6 text-white shrink-0">
-              <div className="flex items-start justify-between mb-4">
+            <div className="bg-primary-600 sm:rounded-t-2xl px-4 py-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6 sm:py-6 text-white shrink-0">
+              <div className="flex items-start justify-between mb-1 sm:mb-4">
                 <div>
-                  <p className="text-white/70 text-sm mb-1">{checkoutResult?.sale.items.length ?? cart.length} productos</p>
-                  <p className="text-4xl font-bold tracking-tight">S/ {(checkoutResult?.sale.total ?? total).toFixed(2)}</p>
+                  <p className="text-white/70 text-sm sm:mb-1">{headerItemCount} {headerItemCount === 1 ? 'producto' : 'productos'}{sourceQuoteNumber && !checkoutResult ? ` · Cotización ${sourceQuoteNumber}` : ''}</p>
+                  <p className="text-3xl sm:text-4xl font-bold tracking-tight">S/ {(checkoutResult?.sale.total ?? total).toFixed(2)}</p>
                 </div>
-                <button disabled={checkoutBusy} onClick={closeCheckout} className="p-2 rounded-xl hover:bg-white/20 transition-colors mt-1">
+                <button disabled={checkoutBusy} onClick={closeCheckout} aria-label="Cerrar cobro" className="p-2.5 rounded-xl hover:bg-white/20 transition-colors mt-1">
                   <X size={20} />
                 </button>
               </div>
@@ -1586,7 +1695,7 @@ export function POSPage() {
             </div>
 
             {/* Body */}
-            <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
+            <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6 space-y-6">
               {checkoutResult ? <CheckoutBillingResult sale={checkoutResult.sale} documents={checkoutResult.documents} error={checkoutResult.error} note={checkoutResult.note} busy={checkoutBusy} onPreview={setPrintPreview} onRefresh={refreshEmission} /> : <fieldset disabled={checkoutBusy} className="space-y-6">
 
               {/* 1. Cliente */}
@@ -1784,11 +1893,26 @@ export function POSPage() {
                               />
                             </div>
                             {splitPayments.length > 1 && (
-                              <button type="button" onClick={() => setSplitPayments(splitPayments.filter((_, i) => i !== idx))} className="text-red-400 hover:text-red-600 p-2 rounded-xl hover:bg-red-50">
+                              <button type="button" aria-label="Quitar este método de pago" onClick={() => setSplitPayments(splitPayments.filter((_, i) => i !== idx))} className="text-red-400 hover:text-red-600 p-2.5 rounded-xl hover:bg-red-50">
                                 <X size={18} />
                               </button>
                             )}
                           </div>
+                          {isCashLikeMethod(p.paymentMethodId) && (() => {
+                            const otherCents = splitPayments.reduce((sum, payment, i) => i === idx ? sum : sum + Math.round((payment.amount || 0) * 100), 0);
+                            const due = Math.max(0, Math.round(total * 100) - otherCents) / 100;
+                            if (due <= 0) return null;
+                            const setAmount = (amount: number) => { const next = [...splitPayments]; next[idx] = { ...next[idx], amount }; setSplitPayments(next); };
+                            return (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-xs font-medium text-gray-500">Recibido:</span>
+                                <button type="button" onClick={() => setAmount(due)} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${Math.abs((p.amount || 0) - due) < 0.005 ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 bg-white text-gray-700 hover:border-primary-300'}`}>Exacto</button>
+                                {quickCashAmounts(due).map(amount => (
+                                  <button key={amount} type="button" onClick={() => setAmount(amount)} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${Math.abs((p.amount || 0) - amount) < 0.005 ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 bg-white text-gray-700 hover:border-primary-300'}`}>S/ {amount}</button>
+                                ))}
+                              </div>
+                            );
+                          })()}
                         </div>
                       ))}
                     </div>
@@ -1818,7 +1942,7 @@ export function POSPage() {
                             const idx = splitPayments.findIndex(p => p.amount === 0);
                             if (idx >= 0) { const next = [...splitPayments]; next[idx] = { ...next[idx], amount: splitRemaining }; setSplitPayments(next); }
                             else { const last = splitPayments.length - 1; const next = [...splitPayments]; next[last] = { ...next[last], amount: (next[last].amount || 0) + splitRemaining }; setSplitPayments(next); }
-                          }} className="text-sm font-bold text-orange-700 hover:text-orange-900 underline underline-offset-2">
+                          }} className="text-sm font-bold text-orange-700 hover:text-orange-900 underline underline-offset-2 px-2 py-2 -my-2 -mr-2">
                             Completar →
                           </button>
                         )}
@@ -1846,7 +1970,7 @@ export function POSPage() {
             </div>
 
             {/* Footer */}
-            <div className="px-6 py-5 border-t-2 border-gray-100 shrink-0">
+            <div className="px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-5 border-t-2 border-gray-100 shrink-0">
               {checkoutResult ? <div className="flex gap-2">{checkoutResult.error && checkoutResult.receiver && !checkoutResult.sale.isCredit && !checkoutResult.documents.some(document => ['SENDING', 'UNKNOWN', 'REJECTED'].includes(document.status)) && <button disabled={checkoutBusy} onClick={continueEmission} className="flex-1 rounded-xl bg-primary-600 px-4 py-3 font-bold text-white disabled:opacity-50">Continuar emisión</button>}<button disabled={checkoutBusy} onClick={closeCheckout} className="flex-1 rounded-xl border border-slate-200 px-4 py-3 font-bold text-slate-700 disabled:opacity-50">Cerrar</button></div> : <>
               {voucherType !== 'NONE' && !isCredit && !fiscalReady && <div className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
                 <p id="checkout-fiscal-block" role="alert">{fiscalBlockReason}</p>
@@ -1884,7 +2008,7 @@ export function POSPage() {
       {/* Mobile FAB — open cart */}
       <button
         onClick={() => setCartOpen(true)}
-        className="lg:hidden fixed bottom-20 right-4 left-4 z-20 py-3.5 bg-gray-900 text-white rounded-2xl shadow-xl flex items-center justify-between px-5 active:scale-95 transition-transform"
+        className="lg:hidden fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 left-4 z-20 py-3.5 bg-gray-900 text-white rounded-2xl shadow-xl flex items-center justify-between px-5 active:scale-95 transition-transform"
       >
         <div className="flex items-center gap-3">
           <div className="relative">

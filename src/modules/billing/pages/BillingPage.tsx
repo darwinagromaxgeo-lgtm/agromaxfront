@@ -1,7 +1,7 @@
 import { WriteAccess, useAccountingReadOnly } from '../../../shared/components/WriteAccess';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { AlertTriangle, Download, Eye, FileCheck2, FileText, FlaskConical, Loader2, Plus, RefreshCw, Search, Send, Trash2, Undo2 } from 'lucide-react';
 import { useAuth } from '../../../app/providers/AuthProvider';
@@ -9,8 +9,9 @@ import { Modal } from '../../../shared/components/Modal';
 import { Pagination } from '../../../shared/components/Pagination';
 import { companyService } from '../../companies/services/companyService';
 import { saleService } from '../../sales/services/saleService';
+import { clientService } from '../../clients/services/clientService';
 import { lookupService } from '../../../shared/services/lookupService';
-import type { Company, Sale } from '../../../shared/types';
+import type { Client, Company, Sale } from '../../../shared/types';
 import { billingService } from '../services/billingService';
 import { downloadBillingDraft } from '../utils/draftPdf';
 import { BillingPreviewModal } from '../components/BillingPreviewModal';
@@ -56,13 +57,14 @@ function IdentityCheck({ document }: { document: BillingDocument }) {
   });
   if (readOnly || document.receiver.documentType === 'UNIDENTIFIED') return null;
   return <div className="rounded-lg border border-gray-200 p-3 space-y-2 text-sm">
-    <button className={buttonClass} disabled={lookup.isPending} onClick={() => lookup.mutate()}><Search size={15} /> {lookup.isPending ? 'Consultando…' : 'Consultar cliente en Decolecta'}</button>
+    <button className={buttonClass} disabled={lookup.isPending} onClick={() => lookup.mutate()}><Search size={15} /> {lookup.isPending ? 'Consultando…' : `Consultar ${document.receiver.documentType === 'RUC' ? 'RUC en SUNAT' : 'DNI en RENIEC'}`}</button>
     <p className="text-xs text-gray-500">Consulta de identidad de DNI/RUC. No emite comprobantes ni modifica los datos guardados.</p>
     {lookup.data && <div className="rounded-lg bg-gray-50 p-3"><p className="font-semibold">{lookup.data.name}</p>{lookup.data.address && <p>{lookup.data.address}</p>}{lookup.data.status && <p>{lookup.data.status}</p>}<p className="text-xs text-gray-500 mt-2">Si hay diferencias, corrige la ficha del cliente y prepara un nuevo borrador.</p></div>}
   </div>;
 }
 
 function DocumentSummary({ document }: { document: BillingDocument }) {
+  const navigate = useNavigate();
   return <div className="space-y-4">
     <div className="flex flex-wrap gap-2 items-center">
       <span className="font-semibold">{document.documentType === 'FACTURA' ? 'Factura' : 'Boleta'} · {taxes[document.taxType]}</span>
@@ -73,7 +75,7 @@ function DocumentSummary({ document }: { document: BillingDocument }) {
       <div><p className="text-xs text-gray-500 mb-1">Empresa emisora</p><p className="font-semibold">{document.issuer.name}</p><p>RUC {document.issuer.documentNumber}</p></div>
       <div><p className="text-xs text-gray-500 mb-1">Cliente</p><p className="font-semibold">{document.receiver.name}</p><p>{document.receiver.documentType === 'UNIDENTIFIED' ? 'Sin identificación' : `${document.receiver.documentType} ${document.receiver.documentNumber}`}</p></div>
       <p className="text-xs text-gray-500">Venta: {date(document.saleDate)} · {document.paymentCondition === 'CONTADO' ? 'Contado' : 'Crédito'}</p>
-      <p className="text-xs text-gray-500 break-all">Referencia de venta: {document.saleId}</p>
+      {document.saleId && <p className="text-xs"><button type="button" className="font-semibold text-primary-700 underline" onClick={() => navigate(`/sales?saleId=${document.saleId}`)}>Ver venta de origen</button></p>}
     </div>
     <div className="overflow-x-auto border border-gray-200 rounded-lg"><table className="w-full text-sm"><thead className="bg-gray-50 text-xs text-gray-500"><tr><th className="p-3 text-left">Producto</th><th className="p-3 text-right">Cant.</th><th className="p-3 text-left">Unidad</th><th className="p-3 text-right">Base</th><th className="p-3 text-right">IGV</th><th className="p-3 text-right">Total</th></tr></thead><tbody>
       {document.items.map((item, index) => <tr key={`${item.productId}-${index}`} className="border-t border-gray-100"><td className="p-3 min-w-40">{item.description}</td><td className="p-3 text-right">{item.quantity}</td><td className="p-3">{item.unit}</td><td className="p-3 text-right whitespace-nowrap">{money(item.baseAmount)}</td><td className="p-3 text-right whitespace-nowrap">{money(item.taxAmount)}</td><td className="p-3 text-right whitespace-nowrap font-semibold">{money(item.total)}</td></tr>)}
@@ -157,6 +159,10 @@ export function BillingPage() {
   const exampleDocument = useMemo(() => billingFormatExample(exampleCompany, exampleType), [exampleCompany, exampleType]);
   const filters = { page, limit: 15, startDate: startDate || undefined, endDate: endDate || undefined, companyId: companyId || undefined, documentType: type || undefined, status: status || undefined };
   const documents = useQuery({ queryKey: ['billing', branchId, filters], queryFn: () => billingService.list(filters), enabled: allowed });
+  // Nombres de cliente para reconocer cada venta en el selector.
+  const saleClients = useQuery<{ data: Client[] }>({ queryKey: ['clients', 'billing-picker', branchId], queryFn: () => clientService.getAllIncludingInactive({ limit: 500 }), enabled: allowed && !readOnly && createOpen, staleTime: 60_000 });
+  const saleClientName = (sale: Sale) => sale.clientId ? saleClients.data?.data?.find(client => client.id === sale.clientId)?.name || 'Cliente' : 'Consumidor final';
+  const saleOptionLabel = (sale: Sale) => [date(sale.date), sale.noteNumber ? `${sale.noteSeries || 'NV'}-${String(sale.noteNumber).padStart(8, '0')}` : `Venta ${sale.id.slice(-6).toUpperCase()}`, saleClientName(sale), money(sale.total)].join(' · ') + (sale.isCredit ? ' · Crédito' : '');
   const sales = useQuery<{ data: Sale[]; total: number }>({ queryKey: ['billing-sales', branchId, salePage, startDate, endDate], queryFn: () => saleService.getAll({ page: salePage, limit: 20, startDate: startDate || undefined, endDate: endDate || undefined }), enabled: allowed && !readOnly && createOpen });
   const groups = useQuery({ queryKey: ['billing-groups', branchId, saleId], queryFn: () => billingService.groups(saleId), enabled: allowed && !readOnly && createOpen && !!saleId, retry: false });
   const group = groups.data?.find(item => `${item.companyId}:${item.taxType}` === groupKey);
@@ -202,8 +208,7 @@ export function BillingPage() {
 
   return <div className="space-y-5">
     {reissueId && <BillingReissueModal key={`${branchId}:${reissueId}`} originalId={reissueId} branchId={branchId!} onClose={()=>setReissueId('')} onSaved={result=>{if(result.branchId!==branchRef.current)return;setReissueId('');refresh(result);}} />}
-    <div><button className={buttonClass} onClick={()=>setNotesView(true)}><Undo2 size={16} /> Notas de crédito</button></div>
-    <div className="flex flex-wrap items-start justify-between gap-4"><div><h1 className="text-2xl font-bold text-gray-800 flex items-center gap-2"><FileCheck2 size={25} /> Facturación</h1><p className="text-sm text-gray-500 mt-1">Comprobantes de venta separados por empresa y afectación tributaria.</p></div><div className="flex flex-wrap gap-2"><button className={buttonClass} onClick={() => { setFormatPreview(null); setExampleOpen(true); }}><Eye size={17} /> Ver formatos</button><WriteAccess><button className={primaryClass} onClick={() => { setSaleId(''); setGroupKey(''); setSalePage(1); setRecipient(recipientFormFromParty()); setRecipientTouched(false); setCreateOpen(true); }}><Plus size={17} /> Preparar comprobante</button></WriteAccess></div></div>
+    <div className="flex flex-wrap items-start justify-between gap-4"><div><h1 className="text-2xl font-bold text-gray-800 flex items-center gap-2"><FileCheck2 size={25} /> Facturación</h1><p className="text-sm text-gray-500 mt-1">Comprobantes de venta separados por empresa y afectación tributaria.</p></div><div className="flex flex-wrap gap-2"><button className={buttonClass} onClick={()=>setNotesView(true)}><Undo2 size={16} /> Notas de crédito</button><button className={buttonClass} onClick={() => { setFormatPreview(null); setExampleOpen(true); }}><Eye size={17} /> Ver formatos</button><WriteAccess><button className={primaryClass} onClick={() => { setSaleId(''); setGroupKey(''); setSalePage(1); setRecipient(recipientFormFromParty()); setRecipientTouched(false); setCreateOpen(true); }}><Plus size={17} /> Preparar comprobante</button></WriteAccess></div></div>
     <div className={`rounded-xl border p-4 ${connection.data?.ready ? 'border-green-200 bg-green-50' : 'border-amber-200 bg-amber-50'}`}>
       <div className="flex flex-wrap justify-between gap-3"><div><p className="font-semibold text-sm">{connection.isFetching ? 'Comprobando conexión…' : connection.data?.simulationReady ? 'Microservicio de simulación disponible' : connection.data?.ready ? 'Servicio de facturación disponible' : 'Preparación de comprobantes disponible'}</p><p className="text-sm mt-1">{connection.error ? 'No se pudo consultar el servicio. Revisa la conexión con el backend.' : connection.data?.message}</p>{connection.data?.issuerRuc && <p className="text-xs mt-2">Emisor: {connection.data.issuerName || connection.data.issuerRuc} · RUC {connection.data.issuerRuc} · {connection.data.environment === 'simulation' ? 'Simulación' : connection.data.environment === 'production' ? 'Producción' : 'Pruebas'}</p>}</div><button className={buttonClass} onClick={() => connection.refetch()} disabled={connection.isFetching}><RefreshCw size={14} /> Verificar conexión</button></div>
     </div>
@@ -221,7 +226,7 @@ export function BillingPage() {
 
     <Modal isOpen={createOpen} onClose={() => !create.isPending && setCreateOpen(false)} title="Preparar comprobante de venta" size="xl">
       <div className="space-y-4"><p className="text-sm text-gray-500">Elige una venta del rango de fechas consultado. Cada empresa y grupo tributario tendrá su propio comprobante.</p>
-        <label className="block text-sm font-medium">Venta de origen<select className={`${inputClass} mt-1`} value={saleId} onChange={event => { const selected = sales.data?.data.find(sale => sale.id === event.target.value); setSaleId(event.target.value); setGroupKey(''); setRecipientTouched(false); setRecipient(recipientFormFromParty(undefined, selected?.voucherType === 'FACTURA' ? 'FACTURA' : 'BOLETA')); }}><option value="">Selecciona una venta</option>{sales.data?.data.filter(sale => !sale.isCancelled).map(sale => <option key={sale.id} value={sale.id}>{date(sale.date)} · {sale.id.slice(-8).toUpperCase()} · {money(sale.total)}{sale.isCredit ? ' · Crédito' : ''}</option>)}</select></label>
+        <label className="block text-sm font-medium">Venta de origen<select className={`${inputClass} mt-1`} value={saleId} onChange={event => { const selected = sales.data?.data.find(sale => sale.id === event.target.value); setSaleId(event.target.value); setGroupKey(''); setRecipientTouched(false); setRecipient(recipientFormFromParty(undefined, selected?.voucherType === 'FACTURA' ? 'FACTURA' : 'BOLETA')); }}><option value="">Selecciona una venta</option>{sales.data?.data.filter(sale => !sale.isCancelled).map(sale => <option key={sale.id} value={sale.id}>{saleOptionLabel(sale)}</option>)}</select></label>
         {sales.error && <p className="text-sm text-red-700">{apiError(sales.error)}</p>}
         <Pagination page={salePage} totalPages={Math.ceil((sales.data?.total || 0) / 20)} onPageChange={value => { setSalePage(value); setSaleId(''); setGroupKey(''); }} />
         <div className="grid sm:grid-cols-2 gap-3"><label className="text-sm font-medium">Empresa y afectación<select className={`${inputClass} mt-1`} value={groupKey} disabled={!saleId || groups.isLoading} onChange={event => setGroupKey(event.target.value)}><option value="">Selecciona un grupo</option>{groups.data?.map(item => <option key={`${item.companyId}:${item.taxType}`} value={`${item.companyId}:${item.taxType}`} disabled={item.billingEnabled === false}>{item.billingEnabled === false ? 'No habilitado · ' : ''}{item.companyName} · {taxes[item.taxType]} · {money(item.total)}</option>)}</select></label></div>

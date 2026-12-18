@@ -2,6 +2,7 @@ import pdfMake from 'pdfmake/build/pdfmake';
 import pdfFonts from 'pdfmake/build/vfs_fonts';
 import type { Quote, Product, Company, Client } from '../../../shared/types';
 import { buildCommercialDocument } from '../../../shared/branding/commercialDocumentPdf';
+import { quoteValidityEnd } from './quoteValidity';
 
 (pdfMake as any).addVirtualFileSystem((pdfFonts as any).vfs || (pdfFonts as any).pdfMake?.vfs || pdfFonts);
 interface GenerateParams {
@@ -9,7 +10,7 @@ interface GenerateParams {
   vendor?: { name?: string; phone?: string; email?: string }; currency?: 'PEN' | 'USD';
 }
 export function buildDocDefinition({ quote, products, company, client, vendor, currency = 'PEN' }: GenerateParams) {
-  return buildCommercialDocument({ kind: 'QUOTE', reference: quote.quoteNumber || `${quote.series || 'P001'}-${String(quote.number || 0).padStart(8, '0')}`, issuedAt: quote.issueDate, validUntil: quote.validUntil,
+  return buildCommercialDocument({ kind: 'QUOTE', reference: quote.quoteNumber || `${quote.series || 'P001'}-${String(quote.number || 0).padStart(8, '0')}`, issuedAt: quote.issueDate, validUntil: quote.validUntil ? quoteValidityEnd(quote.validUntil) : undefined,
     company, client: quote.clientDetails || client || { name: quote.clientName }, vendor, currency, total: quote.total, notes: quote.notes,
     items: quote.items.map(item => { const product = products.find(product => product.id === item.productId); return {
       description: item.productName || product?.name || item.productId, quantity: item.quantity, unit: item.unit || product?.unit || 'UND',
