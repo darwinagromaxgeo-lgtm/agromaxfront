@@ -1,6 +1,7 @@
 import type { CashRegisterEntry } from '../../../shared/types';
 import * as XLSX from 'xlsx';
 import { cashMethodKey, entryPaymentMethod } from './cashSummary';
+import { cashCategoryLabels } from './cashLabels';
 
 export function filterCashEntries(entries: CashRegisterEntry[], filters: { search: string; type: string; category: string; method: string; showDeleted: boolean }) {
   const search = filters.search.trim().toLocaleLowerCase('es');
@@ -21,7 +22,7 @@ export function movementsWorkbook(entries: CashRegisterEntry[]) {
       const origin = isExpense ? fromRegister == null ? 'Sin registrar' : entry.fundingNote || 'Caja del día' : '';
       return [
         entry.createdAt ? new Date(entry.createdAt).toLocaleString('es-PE', { timeZone: 'America/Lima' }) : '',
-        isExpense ? 'Egreso' : 'Ingreso', entry.category, entry.description, entryPaymentMethod(entry) || 'Sin identificar',
+        isExpense ? 'Egreso' : 'Ingreso', cashCategoryLabels[entry.category] ?? entry.category, entry.description, entryPaymentMethod(entry) || 'Sin identificar',
         entry.amount, entry.isDeleted ? 'Anulado' : 'Activo', entry.referenceId || '',
         [entry.voucherSeries, entry.voucherNumber].filter(Boolean).join('-'), origin, fromRegister, externalAmount,
       ];

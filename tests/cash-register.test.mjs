@@ -100,7 +100,7 @@ function loadComponent(relative) {
   if (componentCache.has(filename)) return componentCache.get(filename);
   const loaded = new Module(filename); loaded.filename = filename; loaded.paths = Module._nodeModulePaths(fileURLToPath(new URL('../', import.meta.url)));
   const originalRequire = loaded.require.bind(loaded);
-  loaded.require = specifier => specifier === '../utils/cashSummary' ? summary : specifier === './CashOverview' ? loadComponent('../src/modules/cash-register/components/CashOverview.tsx') : originalRequire(specifier);
+  loaded.require = specifier => specifier === '../utils/cashSummary' ? summary : specifier === '../utils/cashLabels' ? loadTs(fileURLToPath(new URL('../src/modules/cash-register/utils/cashLabels.ts', import.meta.url))) : specifier === './CashOverview' ? loadComponent('../src/modules/cash-register/components/CashOverview.tsx') : originalRequire(specifier);
   loaded._compile(ts.transpileModule(readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText, filename);
   componentCache.set(filename, loaded.exports); return loaded.exports;
 }

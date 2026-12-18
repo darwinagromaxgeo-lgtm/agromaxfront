@@ -41,6 +41,9 @@ export function CashCloseForm({ register, pending, onSubmit }: {
     <div><label htmlFor="cash-close-notes" className="mb-1 block text-sm font-semibold text-gray-800">{hasDifference ? 'Motivo de la diferencia (obligatorio)' : 'Observaciones (opcional)'}</label>
       <textarea id="cash-close-notes" value={notes} onChange={e => setNotes(e.target.value)} required={hasDifference} minLength={hasDifference ? 5 : undefined} rows={3} className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm" /></div>
     <p className="text-xs text-gray-500">El cierre guardará el conteo y bloqueará nuevos movimientos en esta caja. La diferencia queda registrada y no crea un ajuste automático.</p>
+    <p role="note" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+      <strong>Cierra al final de la jornada.</strong> Después del cierre no se podrán registrar ventas al contado, cobros de créditos ni movimientos en la caja de hoy hasta mañana.
+    </p>
     {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     <button type="submit" disabled={pending || !valid || summary.unclassifiedCount > 0 || (hasDifference && notes.trim().length < 5)} className="flex w-full items-center justify-center gap-2 rounded-xl bg-gray-900 py-3 font-semibold text-white disabled:opacity-50">
       <Lock size={16} />{pending ? 'Cerrando…' : 'Confirmar cierre con arqueo'}

@@ -6,12 +6,12 @@ import { usePaymentMethods } from '../../payment-methods/hooks/usePaymentMethods
 import { useRucLookup } from '../../../shared/hooks/useLookup';
 import { useSupplierByRuc, useCreateSupplier } from '../../suppliers/hooks/useSuppliers';
 import { Modal } from '../../../shared/components/Modal';
-import { Wallet, TrendingUp, TrendingDown, Edit2, Trash2, Lock, History, ChevronDown, ChevronRight, Layers, Search, Loader2, SlidersHorizontal, Receipt, RefreshCw, Download } from 'lucide-react';
+import { Wallet, TrendingUp, TrendingDown, Edit2, Trash2, Lock, History, ChevronDown, ChevronRight, Layers, Search, Loader2, SlidersHorizontal, Receipt, RefreshCw, Download, Filter, AlertTriangle } from 'lucide-react';
 import type { CashRegister, CashRegisterEntry, PaymentMethod } from '../../../shared/types';
 import { groupEntries } from '../utils/groupEntries';
 import { CashOverview, cashCategoryLabels, money } from '../components/CashOverview';
 import { CashCloseForm } from '../components/CashCloseForm';
-import { entryPaymentMethod, cashMethodKey, registerExpense, summarizeCash } from '../utils/cashSummary';
+import { entryPaymentMethod, cashMethodKey, isCashPaymentMethod, registerExpense, summarizeCash } from '../utils/cashSummary';
 import { filterCashEntries, downloadMovements } from '../utils/cashMovements';
 import { ExpenseFundingDetail, ExpenseFundingFields } from '../components/ExpenseFundingFields';
 import { emptyExpenseFunding, expenseFundingDraft, expenseFundingPayload } from '../utils/expenseFunding';
@@ -22,6 +22,19 @@ const isLinkedEntry = (entry: CashRegisterEntry | null) => !!entry && (!!entry.r
 /** Ventas y abonos: el administrador puede corregir solo el método de pago; se replica en la operación de origen. */
 const canCorrectMethod = (entry: CashRegisterEntry | null) => !!entry && ['SALE', 'CREDIT_PAYMENT'].includes(entry.category) && (!entry.referenceId || ['Sale', 'CreditAccount'].includes(entry.referenceType || ''));
 const canEditEntry = (entry: CashRegisterEntry) => !isLinkedEntry(entry) || !entryPaymentMethod(entry) || canCorrectMethod(entry);
+
+/** Which movement a correction or void affects, so the user never changes the wrong one. */
+function EntryContext({ entry }: { entry: CashRegisterEntry | null }) {
+  if (!entry) return null;
+  const time = entry.createdAt ? new Date(entry.createdAt).toLocaleTimeString('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit' }) : '';
+  return <div aria-label="Movimiento seleccionado" className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm">
+    <div className="flex items-start justify-between gap-3">
+      <p className="min-w-0 break-words font-semibold text-gray-900">{entry.description.replace(/\s*\[.*?\]\s*$/, '')}</p>
+      <p className={`shrink-0 font-bold tabular-nums ${entry.type === 'INCOME' ? 'text-primary-700' : 'text-red-700'}`}>{entry.type === 'INCOME' ? '+' : '−'} {money(entry.amount)}</p>
+    </div>
+    <p className="mt-1 text-xs text-gray-600">{[entry.type === 'INCOME' ? 'Ingreso' : 'Egreso', cashCategoryLabels[entry.category] || entry.category, entryPaymentMethod(entry) || 'Método sin identificar', time].filter(Boolean).join(' · ')}</p>
+  </div>;
+}
 
 export function CashRegisterPage() {
   const readOnly = useAccountingReadOnly();
@@ -37,7 +50,8 @@ export function CashRegisterPage() {
 
   const [openingAmount, setOpeningAmount] = useState(0);
   const [showAdjustModal, setShowAdjustModal] = useState(false);
-  const [adjustForm, setAdjustForm] = useState({ openingBalance: 0, reason: '' });
+  const [adjustForm, setAdjustForm] = useState({ openingBalance: '', reason: '' });
+  const [showFilters, setShowFilters] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -80,13 +94,16 @@ export function CashRegisterPage() {
     ((!!editForm.funding.source || selectedEntry?.amountFromRegister != null) && !editFunding)
     || (cashMethodKey(editMethod) === 'efectivo' && Math.round(editedCashExpense * 100) > Math.round(availableEditCash * 100))
   );
-  const netBalance = summary.balance;
   const filteredEntries = filterCashEntries(entries, filters);
   const filteredSummary = summarizeCash(0, filteredEntries);
   const hasFilters = !!(filters.search.trim() || filters.type || filters.category || filters.method || filters.showDeleted);
+  const extraFilterCount = [filters.type, filters.category, filters.method, filters.showDeleted].filter(Boolean).length;
+  const adjustAmount = Number(adjustForm.openingBalance);
+  const validAdjust = adjustForm.openingBalance.trim() !== '' && Number.isFinite(adjustAmount) && adjustAmount >= 0 && Math.round(adjustAmount * 100) === adjustAmount * 100;
+  const validDeleteReason = deleteReason.trim().length >= 5;
 
   const openAddIncome = () => { setAddForm({ type: 'INCOME', category: 'OTHER', description: '', amount: 0, voucherType: 'NONE', voucherSeries: '', voucherNumber: '', paymentMethodId: '', remisionSerie: '', remisionCorrelativo: '', remisionFecha: '', funding: emptyExpenseFunding }); setShowAddModal(true); };
-  const openAddExpense = () => { setAddForm({ type: 'EXPENSE', category: 'OPERATING_EXPENSE', description: '', amount: 0, voucherType: 'NONE', voucherSeries: '', voucherNumber: '', paymentMethodId: paymentMethods.find(pm => cashMethodKey(pm.name) === 'efectivo' && pm.isActive)?.id || '', remisionSerie: '', remisionCorrelativo: '', remisionFecha: '', funding: emptyExpenseFunding }); setRucInput(''); setRucFound(''); setShowAddModal(true); };
+  const openAddExpense = () => { setAddForm({ type: 'EXPENSE', category: 'OPERATING_EXPENSE', description: '', amount: 0, voucherType: 'NONE', voucherSeries: '', voucherNumber: '', paymentMethodId: paymentMethods.find(pm => isCashPaymentMethod(pm) && pm.isActive)?.id || '', remisionSerie: '', remisionCorrelativo: '', remisionFecha: '', funding: emptyExpenseFunding }); setRucInput(''); setRucFound(''); setShowAddModal(true); };
   const openEdit = (entry: CashRegisterEntry) => { setSelectedEntry(entry); setEditForm({ amount: entry.amount, reason: '', paymentMethodId: entry.paymentMethodId || '', voucherType: entry.voucherType || 'NONE', voucherSeries: entry.voucherSeries || '', voucherNumber: entry.voucherNumber || '', funding: expenseFundingDraft(entry) }); setShowEditModal(true); };
   const openDelete = (entry: CashRegisterEntry) => { setSelectedEntry(entry); setDeleteReason(''); setShowDeleteModal(true); };
 
@@ -108,29 +125,33 @@ export function CashRegisterPage() {
     } catch { } finally { setRucLoading(false); }
   };
 
-  const handleOpen = async (e: React.FormEvent) => { e.preventDefault(); await openCashRegister.mutateAsync({ openingBalance: openingAmount }); };
+  const handleOpen = async (e: React.FormEvent) => { e.preventDefault(); try { await openCashRegister.mutateAsync({ openingBalance: openingAmount }); } catch { /* el aviso ya se mostró */ } };
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (invalidAddExpense) return;
     const { remisionSerie, remisionCorrelativo, remisionFecha, funding: _funding, ...rest } = addForm;
     const hasRemision = addForm.type === 'EXPENSE' && addForm.voucherType === 'FACTURA' && remisionSerie && remisionCorrelativo && remisionFecha;
-    await addEntry.mutateAsync({ registerId: register.id, data: { ...rest, ...addFunding, description: rest.description.trim(), ...(hasRemision ? { remisionGuia: { serie: remisionSerie, correlativo: remisionCorrelativo, fecha: remisionFecha } } : {}) } });
-    setShowAddModal(false);
+    try {
+      await addEntry.mutateAsync({ registerId: register.id, data: { ...rest, ...addFunding, description: rest.description.trim(), ...(hasRemision ? { remisionGuia: { serie: remisionSerie, correlativo: remisionCorrelativo, fecha: remisionFecha } } : {}) } });
+      setShowAddModal(false);
+    } catch { /* el aviso ya se mostró */ }
   };
   const handleEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (invalidEditExpense) return;
     const { voucherType, voucherSeries, voucherNumber, funding: _funding, ...paymentEdit } = editForm;
-    await editEntry.mutateAsync({ registerId: register.id, entryId: selectedEntry!.id, data: {
-      ...paymentEdit,
-      amount: selectedEntryIsLinked ? selectedEntry!.amount : editForm.amount,
-      paymentMethodId: editForm.paymentMethodId || undefined,
-      ...(!selectedEntryIsLinked ? { voucherType, voucherSeries, voucherNumber } : {}),
-      ...editFunding,
-    } });
-    setShowEditModal(false);
+    try {
+      await editEntry.mutateAsync({ registerId: register.id, entryId: selectedEntry!.id, data: {
+        ...paymentEdit,
+        amount: selectedEntryIsLinked ? selectedEntry!.amount : editForm.amount,
+        paymentMethodId: editForm.paymentMethodId || undefined,
+        ...(!selectedEntryIsLinked ? { voucherType, voucherSeries, voucherNumber } : {}),
+        ...editFunding,
+      } });
+      setShowEditModal(false);
+    } catch { /* el aviso ya se mostró */ }
   };
-  const handleDelete = async (e: React.FormEvent) => { e.preventDefault(); await deleteEntryMutation.mutateAsync({ registerId: register.id, entryId: selectedEntry!.id, data: { reason: deleteReason } }); setShowDeleteModal(false); };
+  const handleDelete = async (e: React.FormEvent) => { e.preventDefault(); if (!validDeleteReason) return; try { await deleteEntryMutation.mutateAsync({ registerId: register.id, entryId: selectedEntry!.id, data: { reason: deleteReason.trim() } }); setShowDeleteModal(false); } catch { /* el aviso ya se mostró */ } };
   const categoryLabels = cashCategoryLabels;
   const groupedRows = useMemo(() => groupEntries([...filteredEntries].reverse()), [entries, filters]);
 
@@ -202,12 +223,12 @@ export function CashRegisterPage() {
           {!entry.isDeleted && !nested && (
             <div className="flex gap-1 justify-center">
               {canEditEntry(entry) && <WriteAccess excludeRoles={['VENDEDOR']}><button onClick={() => openEdit(entry)} title="Editar" aria-label={isLinkedEntry(entry) ? 'Cambiar método de pago' : 'Editar movimiento'}
-                className="p-1.5 text-blue-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors">
-                <Edit2 size={13} />
+                className="grid h-9 w-9 place-items-center rounded-lg text-blue-500 transition-colors hover:bg-blue-50 hover:text-blue-700">
+                <Edit2 size={15} />
               </button></WriteAccess>}
               <WriteAccess excludeRoles={['VENDEDOR']}><button disabled={!!entry.referenceId} onClick={() => openDelete(entry)} title={entry.referenceId ? 'Revisa este cobro desde Ventas o Créditos' : 'Anular movimiento manual'}
-                className="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-30 rounded-lg transition-colors">
-                <Trash2 size={13} />
+                className="grid h-9 w-9 place-items-center rounded-lg text-red-500 transition-colors hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-30">
+                <Trash2 size={15} />
               </button></WriteAccess>
             </div>
           )}
@@ -278,12 +299,12 @@ export function CashRegisterPage() {
         {!isClosed && !entry.isDeleted && !nested && (
           <div className="flex gap-1 flex-shrink-0">
             {canEditEntry(entry) && <WriteAccess excludeRoles={['VENDEDOR']}><button onClick={() => openEdit(entry)} title="Editar" aria-label={isLinkedEntry(entry) ? 'Cambiar método de pago' : 'Editar movimiento'}
-              className="p-2 text-blue-400 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors">
-              <Edit2 size={14} />
+              className="grid h-10 w-10 place-items-center rounded-lg text-blue-500 transition-colors hover:bg-blue-50 hover:text-blue-700">
+              <Edit2 size={16} />
             </button></WriteAccess>}
             <WriteAccess excludeRoles={['VENDEDOR']}><button disabled={!!entry.referenceId} title={entry.referenceId ? 'Revisa este cobro desde Ventas o Créditos' : 'Anular movimiento manual'} onClick={() => openDelete(entry)}
-              className="p-2 text-red-400 hover:text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-30 rounded-lg transition-colors">
-              <Trash2 size={14} />
+              className="grid h-10 w-10 place-items-center rounded-lg text-red-500 transition-colors hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-30">
+              <Trash2 size={16} />
             </button></WriteAccess>
           </div>
         )}
@@ -332,27 +353,34 @@ export function CashRegisterPage() {
 
   return (
     <div className="space-y-5">
-      <CashPageHeader branchName={selectedBranch?.name} actions={<div className="flex items-center gap-3"><span className="text-xs text-gray-500">Actualizado {dataUpdatedAt ? new Date(dataUpdatedAt).toLocaleTimeString('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit' }) : '—'}</span><button onClick={() => void refetch()} disabled={isFetching} className="flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"><RefreshCw size={15} className={isFetching ? 'animate-spin' : ''} />Actualizar</button></div>} />
-      <CashOverview register={register} actions={!isClosed ? <div className="flex flex-wrap gap-2">
-        <WriteAccess><button onClick={openAddIncome} className="flex items-center gap-1.5 rounded-xl bg-white px-3 py-2.5 text-sm font-bold text-primary-800 hover:bg-primary-50"><TrendingUp size={16} />Ingreso</button></WriteAccess>
-        <WriteAccess><button onClick={openAddExpense} className="flex items-center gap-1.5 rounded-xl border border-white/30 bg-white/10 px-3 py-2.5 text-sm font-semibold text-white hover:bg-white/20"><TrendingDown size={16} />Egreso</button></WriteAccess>
-        <WriteAccess excludeRoles={['VENDEDOR']}><button onClick={() => { setAdjustForm({ openingBalance: register.openingBalance || 0, reason: '' }); setShowAdjustModal(true); }} className="flex items-center gap-1.5 rounded-xl border border-white/30 bg-white/10 px-3 py-2.5 text-sm font-semibold text-white hover:bg-white/20"><SlidersHorizontal size={16} />Ajuste</button></WriteAccess>
-        <WriteAccess><button onClick={() => { setCloseTarget(register); setShowCloseModal(true); }} className="flex items-center gap-1.5 rounded-xl bg-gray-950/40 px-3 py-2.5 text-sm font-bold text-white hover:bg-gray-950/60"><Lock size={16} />Cerrar Caja</button></WriteAccess>
-      </div> : undefined} />
+      <CashPageHeader branchName={selectedBranch?.name} actions={<div className="flex items-center gap-3"><span className="text-xs text-gray-500">Actualizado {dataUpdatedAt ? new Date(dataUpdatedAt).toLocaleTimeString('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit' }) : '—'}</span><button onClick={() => void refetch()} disabled={isFetching} className="flex min-h-10 items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"><RefreshCw size={15} className={isFetching ? 'animate-spin' : ''} />Actualizar</button></div>} />
       <nav aria-label="Secciones de caja" className="flex gap-2">
         <span aria-current="page" className="flex items-center gap-2 rounded-xl bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm"><Wallet size={15} />Hoy</span>
         <Link to="/cash-register/history" className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-600 hover:border-primary-300 hover:text-primary-700"><History size={15} />Historial de Cajas</Link>
       </nav>
+      {isClosed && <div role="status" className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+        <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+        <p><strong>La caja de hoy ya está cerrada.</strong> Hasta mañana no se pueden registrar ventas al contado, cobros de créditos ni movimientos de caja. El arqueo queda disponible en el historial.</p>
+      </div>}
+      <CashOverview register={register} actions={!isClosed ? <div className="flex flex-wrap gap-2">
+        <WriteAccess><button onClick={openAddIncome} className="flex items-center gap-1.5 rounded-xl bg-white px-3 py-2.5 text-sm font-bold text-primary-800 hover:bg-primary-50"><TrendingUp size={16} />Ingreso</button></WriteAccess>
+        <WriteAccess><button onClick={openAddExpense} className="flex items-center gap-1.5 rounded-xl border border-white/30 bg-white/10 px-3 py-2.5 text-sm font-semibold text-white hover:bg-white/20"><TrendingDown size={16} />Egreso</button></WriteAccess>
+        <WriteAccess excludeRoles={['VENDEDOR']}><button onClick={() => { setAdjustForm({ openingBalance: String(register.openingBalance || 0), reason: '' }); setShowAdjustModal(true); }} className="flex items-center gap-1.5 rounded-xl border border-white/30 bg-white/10 px-3 py-2.5 text-sm font-semibold text-white hover:bg-white/20"><SlidersHorizontal size={16} />Ajuste</button></WriteAccess>
+        <WriteAccess><button onClick={() => { setCloseTarget(register); setShowCloseModal(true); }} className="flex items-center gap-1.5 rounded-xl bg-gray-950/40 px-3 py-2.5 text-sm font-bold text-white hover:bg-gray-950/60"><Lock size={16} />Cerrar Caja</button></WriteAccess>
+      </div> : undefined} />
       <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5" aria-label="Filtros de movimientos">
         <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-base font-bold text-gray-900">Encuentra un movimiento</h2><p className="mt-1 text-xs text-gray-500">Busca por producto, descripción o referencia.</p></div><button onClick={() => downloadMovements(filteredEntries, register.date)} disabled={!filteredEntries.length} className="flex items-center gap-1.5 rounded-xl border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"><Download size={15} />Descargar Excel</button></div>
+        <button type="button" onClick={() => setShowFilters(open => !open)} aria-expanded={showFilters} className="flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 lg:hidden">
+          <Filter size={15} />{showFilters ? 'Ocultar filtros' : 'Filtrar por tipo, origen o método'}{extraFilterCount > 0 && <span className="rounded-full bg-primary-600 px-2 py-0.5 text-[11px] text-white">{extraFilterCount}</span>}
+        </button>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <label className="text-xs font-semibold text-gray-600">Buscar movimiento<input value={filters.search} onChange={e => setFilters({ ...filters, search: e.target.value })} placeholder="Producto, descripción, referencia…" className="mt-1.5 w-full rounded-xl border border-gray-200 p-2.5 text-sm font-normal outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100" /></label>
-          <label className="text-xs font-semibold text-gray-600">Tipo<select value={filters.type} onChange={e => setFilters({ ...filters, type: e.target.value })} className="mt-1.5 w-full rounded-xl border border-gray-200 p-2.5 text-sm font-normal"><option value="">Ingresos y egresos</option><option value="INCOME">Ingresos</option><option value="EXPENSE">Egresos</option></select></label>
-          <label className="text-xs font-semibold text-gray-600">Origen / categoría<select value={filters.category} onChange={e => setFilters({ ...filters, category: e.target.value })} className="mt-1.5 w-full rounded-xl border border-gray-200 p-2.5 text-sm font-normal"><option value="">Todos</option>{Object.entries(categoryLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-          <label className="text-xs font-semibold text-gray-600">Método de pago<select value={filters.method} onChange={e => setFilters({ ...filters, method: e.target.value })} className="mt-1.5 w-full rounded-xl border border-gray-200 p-2.5 text-sm font-normal"><option value="">Todos</option>{summary.methods.map(method => <option key={method.key} value={method.key || '__unknown'}>{method.name}</option>)}</select></label>
+          <label className={`${showFilters ? 'block' : 'hidden'} text-xs font-semibold text-gray-600 lg:block`}>Tipo<select value={filters.type} onChange={e => setFilters({ ...filters, type: e.target.value })} className="mt-1.5 w-full rounded-xl border border-gray-200 p-2.5 text-sm font-normal"><option value="">Ingresos y egresos</option><option value="INCOME">Ingresos</option><option value="EXPENSE">Egresos</option></select></label>
+          <label className={`${showFilters ? 'block' : 'hidden'} text-xs font-semibold text-gray-600 lg:block`}>Origen / categoría<select value={filters.category} onChange={e => setFilters({ ...filters, category: e.target.value })} className="mt-1.5 w-full rounded-xl border border-gray-200 p-2.5 text-sm font-normal"><option value="">Todos</option>{Object.entries(categoryLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+          <label className={`${showFilters ? 'block' : 'hidden'} text-xs font-semibold text-gray-600 lg:block`}>Método de pago<select value={filters.method} onChange={e => setFilters({ ...filters, method: e.target.value })} className="mt-1.5 w-full rounded-xl border border-gray-200 p-2.5 text-sm font-normal"><option value="">Todos</option>{summary.methods.map(method => <option key={method.key} value={method.key || '__unknown'}>{method.name}</option>)}</select></label>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-3">
-          <label className="flex items-center gap-2 text-sm text-gray-600"><input type="checkbox" checked={filters.showDeleted} onChange={e => setFilters({ ...filters, showDeleted: e.target.checked })} />Mostrar anulados</label>
+          <label className={`${showFilters ? 'flex' : 'hidden'} min-h-10 items-center gap-2 text-sm text-gray-600 lg:flex`}><input type="checkbox" checked={filters.showDeleted} onChange={e => setFilters({ ...filters, showDeleted: e.target.checked })} />Mostrar anulados</label>
           <span className="text-xs text-gray-500">{filteredEntries.length} de {entries.length} movimientos · El resumen superior incluye todos los activos.</span>
           {hasFilters && <button onClick={() => setFilters({ search: '', type: '', category: '', method: '', showDeleted: false })} className="rounded-lg px-3 py-2 text-xs font-bold text-primary-700 hover:bg-primary-50">Limpiar filtros</button>}
         </div>
@@ -537,12 +565,34 @@ export function CashRegisterPage() {
             </select>
             <p className="mt-1 text-xs text-gray-500">Registra las ventas en POS y los abonos en Créditos para mantener sus saldos vinculados.</p>
           </div>
+          <div><label htmlFor="cash-entry-amount" className="block text-sm font-medium text-gray-700 mb-1">Monto (S/)</label>
+            <input id="cash-entry-amount" type="number" inputMode="decimal" min="0.01" step="0.01" value={addForm.amount || ''} onChange={e => setAddForm({ ...addForm, amount: parseFloat(e.target.value) || 0 })} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm" required /></div>
+          <div><label htmlFor="cash-entry-description" className="block text-sm font-medium text-gray-700 mb-1">Descripción</label>
+            <input id="cash-entry-description" value={addForm.description} onChange={e => setAddForm({ ...addForm, description: e.target.value })} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm" required /></div>
+          {(
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Método de pago (obligatorio)</label>
+              {paymentMethods.length === 0 ? <p className="text-sm text-gray-400">Cargando...</p> : (
+                <div className="flex flex-wrap gap-2">
+                  {paymentMethods.filter(pm => pm.isActive).map((pm: { id: string; name: string }) => (
+                    <button key={pm.id} type="button" onClick={() => setAddForm({ ...addForm, paymentMethodId: pm.id })}
+                      className={`min-h-10 px-3 py-2 rounded-lg text-sm font-medium border transition-colors ${addForm.paymentMethodId === pm.id ? 'bg-primary-600 text-white border-primary-600' : 'bg-white text-gray-600 border-gray-300 hover:border-primary-400'}`}>
+                      {pm.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {addIsExpense && <ExpenseFundingFields value={addForm.funding} amount={addForm.amount} onChange={funding => setAddForm(prev => ({ ...prev, funding }))} availableCash={addIsCash ? availableCash : undefined} nonCashMethod={!!addForm.paymentMethodId && !addIsCash} />}
+          <fieldset className="space-y-4 rounded-xl border border-dashed border-gray-200 p-3.5">
+            <legend className="px-1 text-sm font-semibold text-gray-700">Sustento <span className="text-xs font-normal text-gray-400">(opcional)</span></legend>
           {addForm.type === 'EXPENSE' && (
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Empresa por RUC <span className="text-gray-400 font-normal text-xs">(opcional)</span></label>
               <div className="flex gap-2">
                 <input value={rucInput} onChange={e => { setRucInput(e.target.value.replace(/\D/g, '').slice(0, 11)); setRucFound(''); }}
-                  className="w-36 px-3 py-2 border border-gray-200 rounded-lg text-sm" placeholder="RUC (11 dígitos)" maxLength={11} />
+                  inputMode="numeric" className="w-36 min-h-10 px-3 py-2 border border-gray-200 rounded-lg text-sm" placeholder="RUC (11 dígitos)" maxLength={11} />
                 <button type="button" onClick={handleRucLookup} disabled={rucInput.length !== 11 || rucLoading}
                   className="px-3 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center gap-1 text-sm font-medium">
                   {rucLoading ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />} Buscar
@@ -552,12 +602,12 @@ export function CashRegisterPage() {
             </div>
           )}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Documento de sustento</label>
-            <p className="mb-2 text-xs text-gray-500">Registra el sustento de este movimiento. Esta opción no emite ni modifica comprobantes de venta.</p>
+            <p className="mb-1 block text-sm font-medium text-gray-700">Documento de sustento</p>
+            <p className="mb-2 text-xs text-gray-500">Esta opción no emite ni modifica comprobantes de venta.</p>
             <div className="flex gap-2">
               {[{ value: 'NONE', label: 'Ninguno' }, { value: 'BOLETA', label: 'Boleta' }, { value: 'FACTURA', label: 'Factura' }].map(opt => (
                 <button key={opt.value} type="button" onClick={() => setAddForm({ ...addForm, voucherType: opt.value, voucherSeries: '', voucherNumber: '' })}
-                  className={`px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ${addForm.voucherType === opt.value
+                  className={`min-h-10 px-3 py-2 rounded-lg text-sm font-medium border transition-colors ${addForm.voucherType === opt.value
                     ? opt.value === 'BOLETA' ? 'bg-primary-600 text-white border-primary-600'
                       : opt.value === 'FACTURA' ? 'bg-blue-600 text-white border-blue-600'
                       : 'bg-gray-600 text-white border-gray-600'
@@ -588,26 +638,7 @@ export function CashRegisterPage() {
                 <input type="date" value={addForm.remisionFecha} onChange={e => setAddForm({ ...addForm, remisionFecha: e.target.value })} className="w-full px-3 py-2 border border-amber-200 rounded-lg text-sm bg-white" /></div>
             </div>
           )}
-          {(
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Método de pago (obligatorio)</label>
-              {paymentMethods.length === 0 ? <p className="text-sm text-gray-400">Cargando...</p> : (
-                <div className="flex flex-wrap gap-2">
-                  {paymentMethods.filter(pm => pm.isActive).map((pm: { id: string; name: string }) => (
-                    <button key={pm.id} type="button" onClick={() => setAddForm({ ...addForm, paymentMethodId: pm.id })}
-                      className={`px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ${addForm.paymentMethodId === pm.id ? 'bg-primary-600 text-white border-primary-600' : 'bg-white text-gray-600 border-gray-300 hover:border-primary-400'}`}>
-                      {pm.name}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-          <div><label htmlFor="cash-entry-description" className="block text-sm font-medium text-gray-700 mb-1">Descripción</label>
-            <input id="cash-entry-description" value={addForm.description} onChange={e => setAddForm({ ...addForm, description: e.target.value })} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm" required /></div>
-          <div><label htmlFor="cash-entry-amount" className="block text-sm font-medium text-gray-700 mb-1">Monto (S/)</label>
-            <input id="cash-entry-amount" type="number" min="0.01" step="0.01" value={addForm.amount || ''} onChange={e => setAddForm({ ...addForm, amount: parseFloat(e.target.value) || 0 })} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm" required /></div>
-          {addIsExpense && <ExpenseFundingFields value={addForm.funding} amount={addForm.amount} onChange={funding => setAddForm(prev => ({ ...prev, funding }))} availableCash={addIsCash ? availableCash : undefined} />}
+          </fieldset>
           <button type="submit" disabled={addEntry.isPending || !addForm.paymentMethodId || !addForm.description.trim() || invalidAddExpense}
             className={`w-full py-2.5 text-white rounded-xl font-semibold disabled:opacity-50 transition-colors ${addForm.type === 'INCOME' ? 'bg-primary-600 hover:bg-primary-700' : 'bg-red-500 hover:bg-red-600'}`}>
             {addEntry.isPending ? 'Registrando...' : addForm.type === 'INCOME' ? 'Registrar Ingreso' : 'Registrar Egreso'}
@@ -619,9 +650,7 @@ export function CashRegisterPage() {
       <WriteAccess excludeRoles={['VENDEDOR']}>
       <Modal isOpen={showEditModal} onClose={() => setShowEditModal(false)} title={selectedEntryIsLinked && canCorrectMethod(selectedEntry) ? 'Cambiar método de pago' : 'Editar Movimiento'}>
         <form onSubmit={handleEdit} className="space-y-4">
-          <div className="bg-gray-50 border border-gray-200 rounded-lg px-4 py-3 text-sm text-gray-600">
-            Monto actual: <span className="font-bold text-gray-800">S/ {selectedEntry?.amount.toFixed(2)}</span>
-          </div>
+          <EntryContext entry={selectedEntry} />
           <div><label className="block text-sm font-medium text-gray-700 mb-1">Nuevo monto (S/)</label>
             <input type="number" disabled={selectedEntryIsLinked} min="0.01" step="0.01" value={editForm.amount || ''} onChange={e => setEditForm({ ...editForm, amount: parseFloat(e.target.value) || 0 })} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm" required /></div>
           {selectedEntryIsLinked ? <div className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm" aria-label="Comprobante de origen">
@@ -654,7 +683,7 @@ export function CashRegisterPage() {
             {selectedEntryIsLinked && selectedEntry && entryPaymentMethod(selectedEntry) && !canCorrectMethod(selectedEntry) ? <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">{entryPaymentMethod(selectedEntry)} · Vinculado a la operación original</p> : <select aria-label="Método de pago del movimiento" value={editForm.paymentMethodId} onChange={e => setEditForm({ ...editForm, paymentMethodId: e.target.value })} className="w-full rounded-lg border border-gray-200 p-2 text-sm"><option value="">{selectedEntry ? entryPaymentMethod(selectedEntry) || 'Seleccionar método' : 'Seleccionar método'}</option>{paymentMethods.filter(pm => pm.isActive).map(pm => <option key={pm.id} value={pm.id}>{pm.name}</option>)}</select>}
             {selectedEntryIsLinked && <p className="mt-1 text-xs text-gray-500">{canCorrectMethod(selectedEntry) ? 'El cambio de método también se aplica a la venta o abono original. El importe y el comprobante ya emitido se conservan.' : 'El importe se conserva porque pertenece a la operación original.'}</p>}
           </div>
-          {isManualExpenseEdit && <ExpenseFundingFields value={editForm.funding} amount={editForm.amount} onChange={funding => setEditForm(prev => ({ ...prev, funding }))} availableCash={cashMethodKey(editMethod) === 'efectivo' ? availableEditCash : undefined} optional={selectedEntry?.amountFromRegister == null} />}
+          {isManualExpenseEdit && <ExpenseFundingFields value={editForm.funding} amount={editForm.amount} onChange={funding => setEditForm(prev => ({ ...prev, funding }))} availableCash={cashMethodKey(editMethod) === 'efectivo' ? availableEditCash : undefined} optional={selectedEntry?.amountFromRegister == null} nonCashMethod={!!editMethod && cashMethodKey(editMethod) !== 'efectivo'} />}
           <div><label className="block text-sm font-medium text-gray-700 mb-1">Razón del cambio <span className="text-red-500">*</span></label>
             <textarea minLength={5} value={editForm.reason} onChange={e => setEditForm({ ...editForm, reason: e.target.value })} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm" rows={2} required /></div>
           <button type="submit" disabled={editEntry.isPending || invalidEditExpense} className="w-full py-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 font-semibold transition-colors">
@@ -665,19 +694,21 @@ export function CashRegisterPage() {
 
       <Modal isOpen={showDeleteModal} onClose={() => setShowDeleteModal(false)} title="Anular Movimiento">
         <form onSubmit={handleDelete} className="space-y-4">
+          <EntryContext entry={selectedEntry} />
           <div className="bg-red-50 border border-red-100 rounded-lg px-4 py-3 text-sm text-red-700">
             Esta acción marcará el movimiento como anulado. No se puede deshacer.
           </div>
-          <div><label className="block text-sm font-medium text-gray-700 mb-1">Razón de anulación <span className="text-red-500">*</span></label>
-            <textarea value={deleteReason} onChange={e => setDeleteReason(e.target.value)} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm" rows={2} required /></div>
-          <button type="submit" disabled={deleteEntryMutation.isPending} className="w-full py-2.5 bg-red-600 text-white rounded-xl hover:bg-red-700 disabled:opacity-50 font-semibold transition-colors">
+          <div><label htmlFor="cash-delete-reason" className="block text-sm font-medium text-gray-700 mb-1">Razón de anulación <span className="text-red-500">*</span></label>
+            <textarea id="cash-delete-reason" value={deleteReason} onChange={e => setDeleteReason(e.target.value)} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm" rows={2} required minLength={5} />
+            <p className="mt-1 text-xs text-gray-500">Mínimo 5 caracteres.</p></div>
+          <button type="submit" disabled={deleteEntryMutation.isPending || !validDeleteReason} className="w-full py-2.5 bg-red-600 text-white rounded-xl hover:bg-red-700 disabled:opacity-50 font-semibold transition-colors">
             {deleteEntryMutation.isPending ? 'Anulando...' : 'Confirmar anulación'}
           </button>
         </form>
       </Modal>
 
       <Modal isOpen={showAdjustModal} onClose={() => setShowAdjustModal(false)} title="Ajuste de Caja">
-        <form onSubmit={async (e) => { e.preventDefault(); await adjustOpening.mutateAsync({ registerId: register.id, data: adjustForm }); setShowAdjustModal(false); }} className="space-y-4">
+        <form onSubmit={async (e) => { e.preventDefault(); if (!validAdjust) return; try { await adjustOpening.mutateAsync({ registerId: register.id, data: { openingBalance: adjustAmount, reason: adjustForm.reason.trim() } }); setShowAdjustModal(false); } catch { /* el aviso ya se mostró */ } }} className="space-y-4">
           <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-sm text-amber-800 flex items-start gap-2">
             <SlidersHorizontal size={15} className="mt-0.5 flex-shrink-0" />
             <span>Ajusta el saldo de apertura. Útil cuando la caja se abrió automáticamente por una venta sin saldo inicial.</span>
@@ -688,15 +719,16 @@ export function CashRegisterPage() {
               <div className="text-lg font-bold text-gray-700">S/ {(register?.openingBalance || 0).toFixed(2)}</div>
             </div>
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-center">
-              <div className="text-[11px] text-amber-500 mb-1 uppercase tracking-wide font-semibold">Balance neto</div>
-              <div className="text-lg font-bold text-amber-700">S/ {netBalance.toFixed(2)}</div>
+              <div className="text-[11px] text-amber-600 mb-1 uppercase tracking-wide font-semibold">Efectivo esperado</div>
+              <div className="text-lg font-bold text-amber-700">{money(summary.expectedCash)}</div>
             </div>
           </div>
-          <div><label className="block text-sm font-medium text-gray-700 mb-1">Nuevo saldo de apertura (S/)</label>
-            <input type="number" min="0" step="0.01" value={adjustForm.openingBalance || ''} onChange={e => setAdjustForm({ ...adjustForm, openingBalance: parseFloat(e.target.value) || 0 })} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-lg text-center font-bold" placeholder="0.00" required /></div>
+          <div><label htmlFor="cash-adjust-opening" className="block text-sm font-medium text-gray-700 mb-1">Nuevo saldo de apertura (S/)</label>
+            <input id="cash-adjust-opening" type="number" inputMode="decimal" min="0" step="0.01" value={adjustForm.openingBalance} onChange={e => setAdjustForm({ ...adjustForm, openingBalance: e.target.value })} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-lg text-center font-bold" placeholder="0.00" required />
+            <p className="mt-1 text-xs text-gray-500">Puedes dejarlo en 0.00 si la caja empezó sin efectivo.</p></div>
           <div><label className="block text-sm font-medium text-gray-700 mb-1">Motivo del ajuste <span className="text-red-500">*</span></label>
             <textarea value={adjustForm.reason} onChange={e => setAdjustForm({ ...adjustForm, reason: e.target.value })} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm" rows={2} placeholder="Ej: Caja abierta por venta, saldo inicial era S/ 150.00" required minLength={5} /></div>
-          <button type="submit" disabled={adjustOpening.isPending || !adjustForm.reason.trim() || adjustForm.openingBalance === (register?.openingBalance || 0)}
+          <button type="submit" disabled={adjustOpening.isPending || adjustForm.reason.trim().length < 5 || !validAdjust || adjustAmount === (register?.openingBalance || 0)}
             className="w-full py-2.5 bg-amber-500 text-white rounded-xl hover:bg-amber-600 disabled:opacity-50 font-semibold transition-colors">
             {adjustOpening.isPending ? 'Ajustando...' : 'Confirmar ajuste'}
           </button>

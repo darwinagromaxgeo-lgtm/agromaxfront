@@ -3,12 +3,14 @@ import type { CashRegisterEntry } from '../../../shared/types';
 import { money } from './CashOverview';
 import { expenseFundingPayload, type ExpenseFundingDraft } from '../utils/expenseFunding';
 
-export function ExpenseFundingFields({ value, amount, onChange, availableCash, optional = false }: {
+export function ExpenseFundingFields({ value, amount, onChange, availableCash, optional = false, nonCashMethod = false }: {
   value: ExpenseFundingDraft;
   amount: number;
   onChange: (draft: ExpenseFundingDraft) => void;
   availableCash?: number;
   optional?: boolean;
+  /** The selected payment method is digital (Yape, transferencia…): no bills leave the drawer. */
+  nonCashMethod?: boolean;
 }) {
   const id = useId();
   const funding = expenseFundingPayload(value, amount);
@@ -23,6 +25,7 @@ export function ExpenseFundingFields({ value, amount, onChange, availableCash, o
         <option value="MIXED">Parte de esta caja y parte de otra</option>
       </select>
     </div>
+    {nonCashMethod && <p className="text-xs text-gray-600">Pago sin efectivo: elige «Caja del día» si se descuenta del saldo de esta caja, u «Otra caja o fondo» si lo cubrió otra cuenta. El efectivo esperado no cambia.</p>}
     {value.source === 'MIXED' && <label className="block text-sm font-medium text-gray-700">
       Monto que sale de esta caja
       <input type="number" min="0.01" step="0.01" max={amount > 0 ? (Math.round(amount * 100) - 1) / 100 : undefined} required value={value.registerAmount} onChange={event => onChange({ ...value, registerAmount: event.target.value })} className="mt-1 block w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm" />

@@ -3,28 +3,37 @@ import type { ReactNode } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Banknote, CreditCard, Scale, Wallet } from 'lucide-react';
 import { summarizeCash, type CashSummary } from '../utils/cashSummary';
 
-export const cashCategoryLabels: Record<string, string> = {
-  SALE: 'Cobro de venta', CREDIT_PAYMENT: 'Abono de crédito', PURCHASE: 'Compra',
-  ADJUSTMENT: 'Ajuste', OTHER: 'Otro', OPERATING_EXPENSE: 'Gasto operativo',
-  WITHDRAWAL: 'Retiro', CAPITAL_CONTRIBUTION: 'Aporte a caja',
-};
+export { cashCategoryLabels } from '../utils/cashLabels';
 export const money = (value: number) => `S/ ${value.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export function CashMethodBreakdown({ methods }: { methods: CashSummary['methods'] }) {
-  return <div className="overflow-x-auto rounded-xl border border-gray-200">
-    <table className="w-full text-sm">
-      <caption className="sr-only">Movimientos por método de pago, sin incluir el saldo de apertura</caption>
-      <thead className="bg-gray-50 text-gray-600"><tr>
-        <th className="px-4 py-3 text-left">Método</th><th className="px-4 py-3 text-right">Ingresos</th>
-        <th className="px-4 py-3 text-right">Egresos de caja</th><th className="px-4 py-3 text-right">Movimiento neto</th>
-      </tr></thead>
-      <tbody className="divide-y divide-gray-100">{methods.map(method => <tr key={method.key}>
-        <td className="px-4 py-3 font-semibold text-gray-800">{method.name}</td>
-        <td className="whitespace-nowrap px-4 py-3 text-right text-primary-700">{money(method.income)}</td>
-        <td className="whitespace-nowrap px-4 py-3 text-right text-red-700">{money(method.expense)}</td>
-        <td className="whitespace-nowrap px-4 py-3 text-right font-semibold text-gray-900">{money(method.net)}</td>
-      </tr>)}</tbody>
-    </table>
+  return <div className="rounded-xl border border-gray-200">
+    {/* Phones: one card per method so no column is cut off. */}
+    <ul className="divide-y divide-gray-100 sm:hidden" aria-label="Movimientos por método de pago, sin incluir el saldo de apertura">
+      {methods.map(method => <li key={method.key} className="p-3 text-sm">
+        <p className="font-semibold text-gray-800">{method.name}</p>
+        <dl className="mt-2 grid grid-cols-3 gap-2 text-xs">
+          <div><dt className="text-gray-500">Ingresos</dt><dd className="mt-0.5 font-semibold tabular-nums text-primary-700">{money(method.income)}</dd></div>
+          <div><dt className="text-gray-500">Egresos de caja</dt><dd className="mt-0.5 font-semibold tabular-nums text-red-700">{money(method.expense)}</dd></div>
+          <div><dt className="text-gray-500">Neto</dt><dd className="mt-0.5 font-bold tabular-nums text-gray-900">{money(method.net)}</dd></div>
+        </dl>
+      </li>)}
+    </ul>
+    <div className="hidden overflow-x-auto sm:block">
+      <table className="w-full text-sm">
+        <caption className="sr-only">Movimientos por método de pago, sin incluir el saldo de apertura</caption>
+        <thead className="bg-gray-50 text-gray-600"><tr>
+          <th className="px-4 py-3 text-left">Método</th><th className="px-4 py-3 text-right">Ingresos</th>
+          <th className="px-4 py-3 text-right">Egresos de caja</th><th className="px-4 py-3 text-right">Movimiento neto</th>
+        </tr></thead>
+        <tbody className="divide-y divide-gray-100">{methods.map(method => <tr key={method.key}>
+          <td className="px-4 py-3 font-semibold text-gray-800">{method.name}</td>
+          <td className="whitespace-nowrap px-4 py-3 text-right text-primary-700">{money(method.income)}</td>
+          <td className="whitespace-nowrap px-4 py-3 text-right text-red-700">{money(method.expense)}</td>
+          <td className="whitespace-nowrap px-4 py-3 text-right font-semibold text-gray-900">{money(method.net)}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
     {methods.length === 0 && <p className="p-4 text-sm text-gray-500">Todavía no hay movimientos.</p>}
   </div>;
 }

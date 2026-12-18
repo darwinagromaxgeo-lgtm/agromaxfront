@@ -1,15 +1,19 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { Pagination } from '../../../shared/components/Pagination';
-import type { CashRegister } from '../../../shared/types';
+import type { CashRegister, CashRegisterEntry } from '../../../shared/types';
 import { filterCashEntries } from '../utils/cashMovements';
 import { cashBalancesForExpenses } from '../utils/expenseFunding';
 import { groupEntries, groupPaymentAmounts } from '../utils/groupEntries';
 import { entryPaymentMethod } from '../utils/cashSummary';
 import { cashCategoryLabels, money } from './CashOverview';
+import { entryVoucherLabel } from '../utils/cashLabels';
 import { ExpenseFundingDetail } from './ExpenseFundingFields';
 
 const PAGE_SIZE = 12;
+/** Sale entries registered since the client is copied to the cash movement. */
+type HistoryEntry = CashRegisterEntry & { clientName?: string };
 
 export function cashHistoryTime(date: string) {
   return new Date(date).toLocaleTimeString('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit' });
@@ -29,8 +33,14 @@ export function CashHistoryMovements({ register, salesOnly }: { register: CashRe
   const currentPage = Math.min(page, Math.max(1, pageCount));
   const pageRows = visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
   const cashBalances = salesOnly ? undefined : cashBalancesForExpenses(register.openingBalance, register.entries);
+  const activeSales = salesOnly ? entries.filter(entry => !entry.isDeleted) : [];
+  const salesTotal = activeSales.reduce((sum, entry) => sum + Math.round(entry.amount * 100), 0) / 100;
 
   return <section aria-label={salesOnly ? 'Ventas cobradas' : 'Todos los movimientos'} className="space-y-3">
+    {salesOnly && activeSales.length > 0 && <div aria-label="Cobrado por método de pago" className="flex flex-wrap items-center gap-2 rounded-xl border border-primary-100 bg-primary-50/60 p-3 text-sm">
+      <span className="font-semibold text-gray-700">Cobrado {money(salesTotal)}</span>
+      {groupPaymentAmounts(activeSales).map(payment => <span key={payment.key} className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-gray-800 shadow-sm">{payment.name} <span className="tabular-nums">{money(payment.amount)}</span></span>)}
+    </div>}
     <div className="grid items-end gap-3 rounded-xl border border-gray-200 bg-gray-50 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(9rem,auto)_auto]">
       <label className="block text-xs font-semibold text-gray-700">
         Buscar
@@ -66,12 +76,12 @@ export function CashHistoryMovements({ register, salesOnly }: { register: CashRe
           </thead>
           <tbody className="block divide-y divide-gray-100 sm:table-row-group">
             {pageRows.map(group => {
-              const first = group.entries[0];
+              const first: HistoryEntry = group.entries[0];
               const cash = cashBalances?.get(first.id);
               const sale = first.category === 'SALE' && first.type === 'INCOME';
               const voucher = group.entries.find(entry => entry.voucherSeries || entry.voucherNumber) ?? first;
-              const number = [voucher.voucherSeries, voucher.voucherNumber].filter(Boolean).join('-');
-              const voucherType = voucher.voucherType === 'FACTURA' ? 'Factura' : voucher.voucherType === 'BOLETA' ? 'Boleta' : '';
+              const voucherLabel = entryVoucherLabel(voucher);
+              const clientName = group.entries.map(entry => (entry as HistoryEntry).clientName).find(Boolean);
               return <tr key={group.groupId ?? first.id} className={`grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 p-3 sm:table-row sm:p-0 ${first.isDeleted ? 'bg-gray-50 text-gray-500' : 'text-gray-900'}`}>
                 <td className="col-start-1 row-start-1 whitespace-nowrap text-xs text-gray-600 sm:px-3 sm:py-3 sm:align-top">
                   {first.createdAt ? cashHistoryTime(first.createdAt) : '—'}
@@ -80,8 +90,10 @@ export function CashHistoryMovements({ register, salesOnly }: { register: CashRe
                   {!salesOnly && <p className="mb-0.5 text-xs text-gray-600">{cashCategoryLabels[first.category]}</p>}
                   <p className="break-words font-semibold leading-5">{first.description.replace(/\s*\[[^\]]+\]\s*$/, '').replace(/\s*\(\d+ de \d+\)\s*$/, '')}</p>
                   <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-gray-600">
-                    {(voucherType || number) && <span>{[voucherType, number].filter(Boolean).join(' ')}</span>}
+                    {voucherLabel && <span className="font-medium text-gray-800">{voucherLabel}</span>}
+                    {clientName && <span>Cliente: {clientName}</span>}
                     {first.referenceId && <span title={first.referenceId}>Ref. {first.referenceId.slice(-8)}</span>}
+                    {first.referenceId && first.referenceType === 'Sale' && <Link to={`/sales?saleId=${first.referenceId}`} className="font-semibold text-primary-700 hover:underline">Ver en Ventas</Link>}
                     {first.isDeleted && <strong>Anulado</strong>}
                   </p>
                   {first.isDeleted && first.deleteReason && <p className="mt-1 text-xs text-gray-600">{first.deleteReason}</p>}

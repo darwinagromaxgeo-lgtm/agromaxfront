@@ -83,7 +83,8 @@ export function AgreementDetailPage() {
   const location = useLocation();
   const backTo: string = (location.state as any)?.from || '/accounts-payable';
 
-  const { data: raw, isLoading } = usePaymentAgreementById(id!);
+  const { data: raw, isLoading, isError, error, refetch, isFetching } = usePaymentAgreementById(id!);
+  const notFound = (error as { response?: { status?: number } } | null)?.response?.status === 404;
   const agreement = raw as PaymentAgreement | undefined;
   const uploadVoucher = useUploadAgreementVoucher();
   const uploadInstVoucher = useUploadInstallmentVoucher();
@@ -100,7 +101,7 @@ export function AgreementDetailPage() {
     try {
       const compressed = await compressImage(file);
       await uploadVoucher.mutateAsync({ agreementId: id, paymentId, file: compressed });
-    } finally {
+    } catch { /* error ya mostrado por onError */ } finally {
       setUploadingId(null);
     }
   };
@@ -111,7 +112,7 @@ export function AgreementDetailPage() {
     try {
       const compressed = await compressImage(file);
       await uploadInstVoucher.mutateAsync({ agreementId: id, installmentId, file: compressed });
-    } finally {
+    } catch { /* error ya mostrado por onError */ } finally {
       setUploadingInstId(null);
     }
   };
@@ -124,11 +125,25 @@ export function AgreementDetailPage() {
     );
   }
 
+  if (isError && !notFound && !agreement) {
+    return (
+      <div role="alert" className="mx-auto max-w-md rounded-xl border border-red-200 bg-red-50 px-5 py-8 text-center">
+        <AlertCircle size={28} className="mx-auto mb-2 text-red-500" />
+        <p className="font-semibold text-red-800">No se pudo cargar el acuerdo</p>
+        <p className="mt-1 text-sm text-red-700">Revisa tu conexión e inténtalo de nuevo.</p>
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          <button type="button" onClick={() => refetch()} disabled={isFetching} className="min-h-10 rounded-lg bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60">{isFetching ? 'Reintentando...' : 'Reintentar'}</button>
+          <Link to={backTo} className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-red-200 bg-white px-4 text-sm font-semibold text-red-700 hover:bg-red-100"><ArrowLeft size={14} /> Volver</Link>
+        </div>
+      </div>
+    );
+  }
+
   if (!agreement) {
     return (
       <div className="text-center py-16 text-gray-400">
         <p>Acuerdo no encontrado</p>
-        <Link to={backTo} className="mt-4 inline-flex items-center gap-1 text-sm text-primary-600 hover:underline">
+        <Link to={backTo} className="mt-4 inline-flex min-h-10 items-center gap-1 text-sm text-primary-600 hover:underline">
           <ArrowLeft size={14} /> Volver
         </Link>
       </div>
@@ -144,7 +159,7 @@ export function AgreementDetailPage() {
     <div className="max-w-3xl mx-auto space-y-4 pb-10">
       {/* Back + header */}
       <div className="flex items-start gap-3">
-        <Link to={backTo} className="mt-1 p-1.5 rounded-lg hover:bg-gray-100 text-gray-500 transition-colors flex-shrink-0">
+        <Link to={backTo} aria-label="Volver" className="-ml-2 flex h-10 w-10 items-center justify-center rounded-lg hover:bg-gray-100 text-gray-500 transition-colors flex-shrink-0">
           <ArrowLeft size={18} />
         </Link>
         <div className="flex-1 min-w-0">

@@ -1,17 +1,18 @@
 import { WriteAccess, useAccountingReadOnly } from '../../../shared/components/WriteAccess';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
 import { useAccountsPayable, useAccountPayableById, useRegisterAPPayment, useUpdateNumeroUnico, useUploadVoucher } from '../hooks/useAccountsPayable';
 import { ImageModal } from '../../../shared/components/ImageModal';
 import { usePaymentAgreements, useCreatePaymentAgreement, useRegisterAgreementPayment, useCancelPaymentAgreement, useUploadAgreementVoucher } from '../hooks/usePaymentAgreements';
 import { Modal } from '../../../shared/components/Modal';
 import {
-  FileText, DollarSign, AlertCircle, Eye, Clock, CheckCircle, Hash, Save,
+  FileText, DollarSign, AlertCircle, AlertTriangle, Info, Eye, Clock, CheckCircle, Hash, Save,
   ChevronLeft, ChevronRight, CalendarDays, X, Plus, Trash2, Ban, ClipboardList, Wand2, ListOrdered, Camera, ImageIcon,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import type { AccountPayable, AccountPayableInstallment, AccountPayablePayment, PaymentAgreement, AgreementInstallment, AgreementPayment } from '../../../shared/types';
+import { useExchangeRate } from '../../dashboard/hooks/useDashboard';
+import { apAmountInPen, apPendingInCurrency, apPendingInPen, formatAmount, formatCurrencyTotals, formatDueDate, sumByCurrency } from '../utils/apAmounts';
 
 // ─── NumeroUnicoEditor ───────────────────────────────────────────────────────
 function NumeroUnicoEditor({ apId, installmentId, value, onSave, isPending, placeholder = 'N° único del banco' }: { apId: string; installmentId?: string; value?: string; onSave: (v: string) => void; isPending: boolean; placeholder?: string }) {
@@ -57,10 +58,15 @@ function groupPaymentsByDate(accounts: AccountPayable[]): Record<string, DayPaym
       const dateStr = ap.dueDate.slice(0, 10);
       const dueDate = new Date(dateStr + 'T00:00:00');
       if (!groups[dateStr]) groups[dateStr] = [];
-      groups[dateStr].push({ apId: ap.id, supplier: ap.supplier, purchaseRef: ap.purchaseRef, amount: ap.pendingAmount, isOverdue: dueDate < today, ap });
+      groups[dateStr].push({ apId: ap.id, supplier: ap.supplier, purchaseRef: ap.purchaseRef, amount: apPendingInCurrency(ap), isOverdue: dueDate < today, ap });
     }
   }
   return groups;
+}
+
+/** Day/supplier totals per currency: soles and dollars are shown side by side, never added. */
+function paymentTotals(payments: DayPayment[]): string {
+  return formatCurrencyTotals(sumByCurrency(payments.map(p => ({ amount: p.amount, currency: p.ap.currency }))));
 }
 
 const MONTH_NAMES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
@@ -100,15 +106,9 @@ export function AccountsPayablePage() {
   const [payForm, setPayForm] = useState({ amount: 0, codigoTransferencia: '', notes: '', isFullPayment: false });
   const [voucherFile, setVoucherFile] = useState<File | null>(null);
 
-  const { data: usdPenRate, isLoading: rateLoading } = useQuery({
-    queryKey: ['usd-pen-rate'],
-    queryFn: async () => {
-      const res = await fetch('https://open.er-api.com/v6/latest/USD');
-      const data = await res.json();
-      return data.rates?.PEN as number;
-    },
-    staleTime: 10 * 60 * 1000,
-  });
+  // Reference rate (SUNAT venta) from our backend; only used for USD debts without a stored purchase rate.
+  const { data: exchangeRates } = useExchangeRate(7);
+  const referenceRate = exchangeRates?.length ? exchangeRates[exchangeRates.length - 1].venta || undefined : undefined;
 
   // ── Agreements state ──
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -173,13 +173,13 @@ export function AccountsPayablePage() {
 
   const createTotals = useMemo(() => {
     const selected = supplierAPs.filter(ap => createSelectedIds.has(ap.id));
-    const usd = Math.round(selected.filter(ap => ap.currency === 'USD').reduce((s, ap) => s + ap.pendingAmount, 0) * 100) / 100;
-    const pen = Math.round(selected.filter(ap => ap.currency !== 'USD').reduce((s, ap) => s + ap.pendingAmount, 0) * 100) / 100;
+    const usd = Math.round(selected.filter(ap => ap.currency === 'USD').reduce((s, ap) => s + apPendingInCurrency(ap), 0) * 100) / 100;
+    const pen = Math.round(selected.filter(ap => ap.currency !== 'USD').reduce((s, ap) => s + apPendingInCurrency(ap), 0) * 100) / 100;
     return { usd, pen, onlyUSD: pen === 0 && usd > 0, onlyPEN: usd === 0 && pen > 0, mixed: usd > 0 && pen > 0 };
   }, [supplierAPs, createSelectedIds]);
 
   const createTotal = useMemo(() =>
-    supplierAPs.filter(ap => createSelectedIds.has(ap.id)).reduce((s, ap) => s + ap.pendingAmount, 0),
+    supplierAPs.filter(ap => createSelectedIds.has(ap.id)).reduce((s, ap) => s + apPendingInCurrency(ap), 0),
     [supplierAPs, createSelectedIds]
   );
 
@@ -212,6 +212,11 @@ export function AccountsPayablePage() {
   }, [currentMonth]);
 
   const todayStr = toDateStr(new Date());
+  const weekLimitStr = toDateStr(new Date(Date.now() + 7 * 86400000));
+  const pendingTotals = sumByCurrency(activeAccounts.map(ap => ({ amount: apPendingInCurrency(ap), currency: ap.currency })));
+  const overdueDates = Object.entries(paymentsByDate).filter(([d]) => d < todayStr).sort(([a], [b]) => a.localeCompare(b));
+  const overduePayments = overdueDates.flatMap(([, payments]) => payments);
+  const nextWeekPayments = Object.entries(paymentsByDate).filter(([d]) => d >= todayStr && d <= weekLimitStr).flatMap(([, payments]) => payments);
   const getDayColor = (dateStr: string): 'red' | 'yellow' | 'blue' | null => {
     const payments = paymentsByDate[dateStr];
     if (!payments?.length) return null;
@@ -237,16 +242,16 @@ export function AccountsPayablePage() {
   const openAPPayment = (ap: AccountPayable) => {
     setSelectedAP(ap);
     const next = getNextInstallment(ap);
-    const baseAmount = next ? next.amount : ap.pendingAmount;
-    const amount = ap.currency === 'USD' && usdPenRate
-      ? Math.round(baseAmount * usdPenRate * 100) / 100
-      : baseAmount;
+    // Payments are registered in soles: a USD debt defaults to its PEN equivalent at the purchase rate.
+    const pendingPen = apPendingInPen(ap);
+    const amount = next ? Math.min(pendingPen, apAmountInPen(ap, next.amount, referenceRate) ?? 0) : pendingPen;
     setPayForm({ amount, codigoTransferencia: '', notes: '', isFullPayment: false });
     setShowPayModal(true);
   };
   const nextInstallment = selectedAP ? getNextInstallment(selectedAP) : null;
   const isUsdAP = selectedAP?.currency === 'USD';
-  const exceedsPending = !isUsdAP && selectedAP ? payForm.amount > selectedAP.pendingAmount : false;
+  const selectedPendingPen = selectedAP ? apPendingInPen(selectedAP) : 0;
+  const exceedsPending = selectedAP ? payForm.amount > selectedPendingPen + 0.01 : false;
   const compressImage = (file: File): Promise<File> => new Promise((resolve) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
@@ -271,7 +276,9 @@ export function AccountsPayablePage() {
   const handleAPPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (exceedsPending) return;
-    const updatedAP = await registerAPPayment.mutateAsync({ apId: selectedAP!.id, data: payForm });
+    let updatedAP: Awaited<ReturnType<typeof registerAPPayment.mutateAsync>>;
+    try { updatedAP = await registerAPPayment.mutateAsync({ apId: selectedAP!.id, data: payForm }); }
+    catch { return; /* error ya mostrado por onError */ }
     if (voucherFile && updatedAP?.payments?.length) {
       const lastPayment = updatedAP.payments[updatedAP.payments.length - 1];
       const paymentId = lastPayment?.id || lastPayment?._id;
@@ -290,7 +297,7 @@ export function AccountsPayablePage() {
     if (ap.status === 'PAID') return 'text-primary-600';
     const due = ap.paymentScheduleType === 'INSTALLMENTS' ? ap.installments?.find(i => i.status === 'PENDING')?.dueDate : ap.dueDate;
     if (!due) return 'text-gray-500';
-    const diff = Math.ceil((new Date(due).getTime() - new Date().getTime()) / 86400000);
+    const diff = Math.round((new Date(due.slice(0, 10) + 'T00:00:00').getTime() - new Date(todayStr + 'T00:00:00').getTime()) / 86400000);
     if (diff < 0) return 'text-red-600 font-bold';
     if (diff <= 3) return 'text-yellow-600 font-medium';
     return 'text-primary-600';
@@ -301,14 +308,16 @@ export function AccountsPayablePage() {
   const openAgPayment = (ag: PaymentAgreement) => {
     setSelectedAgreement(ag);
     const nextInst = ag.paymentScheduleType === 'INSTALLMENTS' ? ag.installments.find(i => i.status === 'PENDING') : null;
-    setAgPayForm({ amount: nextInst ? nextInst.amount : 0, codigoTransferencia: '', notes: '' });
+    setAgPayForm({ amount: Math.min(ag.pendingAmount, nextInst ? nextInst.amount : ag.pendingAmount), codigoTransferencia: '', notes: '' });
     setShowAgPayModal(true);
   };
   const agExceedsPending = selectedAgreement ? agPayForm.amount > selectedAgreement.pendingAmount : false;
   const handleAgPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (agExceedsPending || !selectedAgreement) return;
-    const updated = await registerAgPayment.mutateAsync({ id: selectedAgreement.id, data: agPayForm });
+    let updated: Awaited<ReturnType<typeof registerAgPayment.mutateAsync>>;
+    try { updated = await registerAgPayment.mutateAsync({ id: selectedAgreement.id, data: agPayForm }); }
+    catch { return; /* error ya mostrado por onError */ }
     if (agVoucherFile && updated?.payments?.length) {
       const lastPayment = updated.payments[updated.payments.length - 1];
       const paymentId = lastPayment?.id || lastPayment?._id;
@@ -326,7 +335,8 @@ export function AccountsPayablePage() {
   const handleCancelAgreement = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedAgreement) return;
-    await cancelAgreement.mutateAsync({ id: selectedAgreement.id, reason: cancelReason });
+    try { await cancelAgreement.mutateAsync({ id: selectedAgreement.id, reason: cancelReason }); }
+    catch { return; }
     setShowCancelModal(false); setCancelReason('');
   };
 
@@ -387,7 +397,7 @@ export function AccountsPayablePage() {
 
   const handleCreateAgreement = async (e: React.FormEvent) => {
     e.preventDefault();
-    await createAgreement.mutateAsync({
+    try { await createAgreement.mutateAsync({
       accountPayableIds: Array.from(createSelectedIds),
       paymentScheduleType: createSchedule,
       currency: createCurrency,
@@ -399,16 +409,16 @@ export function AccountsPayablePage() {
       remisionGuia: createRemSerie && createRemCorrelativo && createRemFecha
         ? { serie: createRemSerie, correlativo: createRemCorrelativo, fecha: createRemFecha }
         : undefined,
-    });
+    }); } catch { return; }
     setShowCreateModal(false); resetCreateForm();
   };
 
   const getAgNextDue = (ag: PaymentAgreement): string => {
     if (ag.paymentScheduleType === 'INSTALLMENTS') {
       const next = ag.installments.find(i => i.status === 'PENDING');
-      return next ? new Date(next.dueDate).toLocaleDateString('es-PE') : '-';
+      return next ? formatDueDate(next.dueDate) : '-';
     }
-    return ag.dueDate ? new Date(ag.dueDate).toLocaleDateString('es-PE') : '-';
+    return formatDueDate(ag.dueDate);
   };
 
   // ════════════════════════════════════════════════════════════════════════════
@@ -417,6 +427,25 @@ export function AccountsPayablePage() {
       <div className="flex items-center justify-between mb-5">
         <h1 className="text-2xl font-bold text-gray-800 flex items-center gap-2"><FileText size={24} /> Cuentas por Pagar</h1>
       </div>
+
+      {/* Resumen: saldos por moneda (soles y dólares nunca se suman) */}
+      {!isLoading && activeAccounts.length > 0 && (
+        <section aria-label="Resumen de cuentas por pagar" className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 sm:block">
+            <div className="text-xs font-medium text-gray-500">Pendiente total</div>
+            <div className="text-right text-base font-bold tabular-nums text-gray-900 sm:mt-1 sm:text-left sm:text-lg">{formatCurrencyTotals(pendingTotals)}</div>
+            <div className="hidden text-[11px] text-gray-400 sm:block">{activeAccounts.length} cuenta{activeAccounts.length === 1 ? '' : 's'} por pagar</div>
+          </div>
+          <div className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 sm:block ${overduePayments.length ? 'border-red-200 bg-red-50' : 'border-gray-200 bg-white'}`}>
+            <div className={`text-xs font-medium ${overduePayments.length ? 'text-red-700' : 'text-gray-500'}`}>Vencido{overduePayments.length ? ` · ${overduePayments.length} pago${overduePayments.length === 1 ? '' : 's'}` : ''}</div>
+            <div className={`text-right text-base font-bold tabular-nums sm:mt-1 sm:text-left sm:text-lg ${overduePayments.length ? 'text-red-700' : 'text-gray-900'}`}>{overduePayments.length ? paymentTotals(overduePayments) : 'Al día'}</div>
+          </div>
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 sm:block">
+            <div className="text-xs font-medium text-gray-500">Próximos 7 días{nextWeekPayments.length ? ` · ${nextWeekPayments.length} pago${nextWeekPayments.length === 1 ? '' : 's'}` : ''}</div>
+            <div className="text-right text-base font-bold tabular-nums text-gray-900 sm:mt-1 sm:text-left sm:text-lg">{nextWeekPayments.length ? paymentTotals(nextWeekPayments) : 'Sin vencimientos'}</div>
+          </div>
+        </section>
+      )}
 
       {/* Tabs */}
       <div className="flex gap-1 mb-5 bg-gray-100 rounded-xl p-1 w-full sm:w-fit">
@@ -455,15 +484,15 @@ export function AccountsPayablePage() {
                     </div>
                     <div className="text-right flex-shrink-0">
                       <div className="text-sm font-bold text-purple-700">
-                        {ap.currency === 'USD' ? `$ ${ap.pendingAmount.toFixed(2)}` : `S/ ${ap.pendingAmount.toFixed(2)}`}
+                        {formatAmount(apPendingInCurrency(ap), ap.currency)}
                       </div>
                       {ap.currency === 'USD' && ap.totalAmountPen && (
-                        <div className="text-[10px] text-gray-400">≈ S/ {ap.totalAmountPen.toFixed(2)}</div>
+                        <div className="text-[10px] text-gray-400">≈ S/ {apPendingInPen(ap).toFixed(2)}</div>
                       )}
                     </div>
                     <WriteAccess><button
                       onClick={() => { setActiveTab('agreements'); setShowCreateModal(true); setCreateSupplier(ap.supplier); }}
-                      className="flex-shrink-0 px-2.5 py-1.5 bg-purple-600 text-white rounded-lg text-xs font-medium hover:bg-purple-700 transition-colors"
+                      className="flex-shrink-0 min-h-10 px-3 py-2 bg-purple-600 text-white rounded-lg text-xs font-medium hover:bg-purple-700 transition-colors"
                     >
                       Crear acuerdo
                     </button></WriteAccess>
@@ -479,9 +508,9 @@ export function AccountsPayablePage() {
           {/* Calendar */}
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
             <div className="flex items-center justify-between mb-4">
-              <button onClick={() => setCurrentMonth(d => new Date(d.getFullYear(), d.getMonth()-1, 1))} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-600"><ChevronLeft size={18} /></button>
+              <button type="button" aria-label="Mes anterior" onClick={() => setCurrentMonth(d => new Date(d.getFullYear(), d.getMonth()-1, 1))} className="flex h-10 w-10 items-center justify-center hover:bg-gray-100 rounded-lg text-gray-600"><ChevronLeft size={18} /></button>
               <span className="font-semibold text-gray-800 text-sm">{MONTH_NAMES[currentMonth.getMonth()]} {currentMonth.getFullYear()}</span>
-              <button onClick={() => setCurrentMonth(d => new Date(d.getFullYear(), d.getMonth()+1, 1))} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-600"><ChevronRight size={18} /></button>
+              <button type="button" aria-label="Mes siguiente" onClick={() => setCurrentMonth(d => new Date(d.getFullYear(), d.getMonth()+1, 1))} className="flex h-10 w-10 items-center justify-center hover:bg-gray-100 rounded-lg text-gray-600"><ChevronRight size={18} /></button>
             </div>
             <div className="grid grid-cols-7 mb-1">
               {DAY_NAMES.map(d => <div key={d} className="text-center text-[11px] font-semibold text-gray-400 py-1">{d}</div>)}
@@ -501,10 +530,11 @@ export function AccountsPayablePage() {
                   else if (color) cellClass += colorStyle[color].cell;
                   else cellClass += 'border-transparent hover:bg-gray-100 text-gray-700';
                   return (
-                    <div key={dateStr} className={cellClass} onClick={() => handleDayClick(dateStr)}>
+                    <button type="button" key={dateStr} className={cellClass} onClick={() => handleDayClick(dateStr)} aria-pressed={isSelected}
+                      aria-label={`${formatSelectedDate(dateStr)}${count ? `, ${count} pago${count > 1 ? 's' : ''}${color === 'red' ? ' vencido' + (count > 1 ? 's' : '') : ''}` : ''}`}>
                       <span className={isToday && !isSelected ? 'text-primary-600 font-bold' : ''}>{new Date(dateStr+'T00:00:00').getDate()}</span>
                       {count > 0 && <span className={`text-[10px] font-bold leading-none mt-0.5 ${isSelected ? 'text-white/90' : color ? colorStyle[color].count : ''}`}>{count}</span>}
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -515,6 +545,35 @@ export function AccountsPayablePage() {
               <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-primary-500 inline-block" /> Futuro</span>
             </div>
           </div>
+
+          {/* Overdue payments: past dates never appear in the upcoming list */}
+          {overdueDates.length > 0 && (
+            <div className={`bg-white rounded-xl border border-red-200 shadow-sm p-4 ${selectedDate ? 'hidden lg:block' : ''}`}>
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle size={15} className="text-red-600" />
+                  <span className="text-sm font-semibold text-red-700">Pagos vencidos</span>
+                </div>
+                <span className="text-xs text-red-700 bg-red-100 px-2 py-0.5 rounded-full font-medium">{overduePayments.length}</span>
+              </div>
+              <div className="max-h-72 space-y-1.5 overflow-y-auto">
+                {overdueDates.map(([dateStr, payments]) => {
+                  const daysLate = Math.round((new Date(todayStr + 'T00:00:00').getTime() - new Date(dateStr + 'T00:00:00').getTime()) / 86400000);
+                  return (
+                    <button key={dateStr} type="button"
+                      onClick={() => { handleDayClick(dateStr); setCurrentMonth(new Date(dateStr + 'T00:00:00')); }}
+                      className="w-full min-h-10 flex items-center justify-between gap-3 px-3 py-2 rounded-lg hover:bg-red-50 text-left transition-colors">
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-gray-800">{formatDueDate(dateStr, { day: '2-digit', month: 'short', year: 'numeric' })}</div>
+                        <div className="text-[11px] font-medium text-red-600 truncate">Hace {daysLate} día{daysLate === 1 ? '' : 's'} · {Array.from(new Set(payments.map(p => p.supplier))).join(', ')}</div>
+                      </div>
+                      <div className="text-sm font-bold text-red-700 tabular-nums flex-shrink-0">{paymentTotals(payments)}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Upcoming payments list */}
           {(() => {
@@ -541,7 +600,6 @@ export function AccountsPayablePage() {
                     const diff = Math.ceil((date.getTime() - new Date(todayStr + 'T00:00:00').getTime()) / 86400000);
                     const isToday = diff === 0;
                     const isSoon = diff <= 3;
-                    const total = payments.reduce((s, p) => s + (p.ap.currency === 'USD' && usdPenRate ? Math.round(p.amount * usdPenRate * 100) / 100 : p.amount), 0);
                     const diffLabel = isToday ? 'Hoy' : diff === 1 ? 'Mañana' : `En ${diff} días`;
                     const color = isSoon ? 'text-yellow-600' : 'text-primary-600';
                     return (
@@ -551,7 +609,7 @@ export function AccountsPayablePage() {
                           handleDayClick(dateStr);
                           setCurrentMonth(new Date(dateStr + 'T00:00:00'));
                         }}
-                        className="w-full flex items-center justify-between px-3 py-2 rounded-lg hover:bg-gray-50 text-left transition-colors"
+                        className="w-full min-h-10 flex items-center justify-between gap-3 px-3 py-2 rounded-lg hover:bg-gray-50 text-left transition-colors"
                       >
                         <div>
                           <div className="text-xs font-medium text-gray-800">
@@ -559,7 +617,7 @@ export function AccountsPayablePage() {
                           </div>
                           <div className={`text-[11px] font-medium ${color}`}>{diffLabel} · {payments.length} pago{payments.length > 1 ? 's' : ''}</div>
                         </div>
-                        <div className="text-sm font-bold text-gray-700">S/ {total.toFixed(2)}</div>
+                        <div className="text-sm font-bold text-gray-700 tabular-nums">{paymentTotals(payments)}</div>
                       </button>
                     );
                   })}
@@ -567,17 +625,17 @@ export function AccountsPayablePage() {
                 {totalPages > 1 && (
                   <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-100">
                     <button
-                      onClick={() => setUpcomingPage(p => Math.max(0, p - 1))}
+                      aria-label="Página anterior" onClick={() => setUpcomingPage(p => Math.max(0, p - 1))}
                       disabled={safePage === 0}
-                      className="p-1.5 rounded-lg hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed text-gray-500 transition-colors"
+                      className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed text-gray-500 transition-colors"
                     >
                       <ChevronLeft size={14} />
                     </button>
                     <span className="text-xs text-gray-400">{safePage + 1} / {totalPages}</span>
                     <button
-                      onClick={() => setUpcomingPage(p => Math.min(totalPages - 1, p + 1))}
+                      aria-label="Página siguiente" onClick={() => setUpcomingPage(p => Math.min(totalPages - 1, p + 1))}
                       disabled={safePage === totalPages - 1}
-                      className="p-1.5 rounded-lg hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed text-gray-500 transition-colors"
+                      className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed text-gray-500 transition-colors"
                     >
                       <ChevronRight size={14} />
                     </button>
@@ -597,11 +655,11 @@ export function AccountsPayablePage() {
                     <div className="font-semibold text-gray-800 capitalize text-sm">{formatSelectedDate(selectedDate)}</div>
                     {selectedPayments.length > 0 && (
                       <div className="text-xs text-gray-500 mt-0.5">
-                        {selectedPayments.length} pago{selectedPayments.length > 1 ? 's' : ''} · Total: <span className="font-semibold text-gray-700">S/ {selectedPayments.reduce((s,p)=> s + (p.ap.currency==='USD' && usdPenRate ? Math.round(p.amount*usdPenRate*100)/100 : p.amount), 0).toFixed(2)}</span>
+                        {selectedPayments.length} pago{selectedPayments.length > 1 ? 's' : ''} · Total: <span className="font-semibold text-gray-700">{paymentTotals(selectedPayments)}</span>
                       </div>
                     )}
                   </div>
-                  <button onClick={() => handleDayClick(selectedDate)} className="text-gray-400 hover:text-gray-600 mt-0.5"><X size={18} /></button>
+                  <button type="button" aria-label="Cerrar día" onClick={() => handleDayClick(selectedDate)} className="-mr-2 -mt-1 flex h-10 w-10 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600"><X size={18} /></button>
                 </div>
                 {selectedPayments.length === 0 ? (
                   <div className="px-4 py-14 text-center text-gray-300"><CalendarDays size={36} className="mx-auto mb-2" /><div className="text-sm text-gray-400">Sin pagos pendientes para este día</div></div>
@@ -612,7 +670,6 @@ export function AccountsPayablePage() {
                       selectedPayments.forEach(p => { if (!grouped[p.supplier]) grouped[p.supplier]=[]; grouped[p.supplier].push(p); });
                       return Object.entries(grouped).map(([supplier, payments]) => {
                         const hasMany = payments.length > 1;
-                        const supplierTotal = payments.reduce((s,p)=> s + (p.ap.currency==='USD' && usdPenRate ? Math.round(p.amount*usdPenRate*100)/100 : p.amount), 0);
                         const supplierOverdue = payments.some(p=>p.isOverdue);
                         return (
                           <div key={supplier}>
@@ -622,7 +679,7 @@ export function AccountsPayablePage() {
                                   <span className="font-semibold text-gray-800 text-sm truncate">{supplier}</span>
                                   <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-gray-200 text-gray-600 flex-shrink-0">{payments.length} fact.</span>
                                 </div>
-                                <span className={`text-sm font-bold flex-shrink-0 ml-2 ${supplierOverdue?'text-red-600':'text-gray-700'}`}>S/ {supplierTotal.toFixed(2)}</span>
+                                <span className={`text-sm font-bold flex-shrink-0 ml-2 ${supplierOverdue?'text-red-600':'text-gray-700'}`}>{paymentTotals(payments)}</span>
                               </div>
                             )}
                             {payments.map((payment, idx) => (
@@ -636,10 +693,11 @@ export function AccountsPayablePage() {
                                       {payment.isOverdue && <span className="text-red-600 font-medium text-xs flex items-center gap-0.5"><AlertCircle size={10} /> Vencido</span>}
                                     </div>
                                   </div>
-                                  <div className={`font-bold text-sm flex-shrink-0 ${payment.isOverdue?'text-red-600':'text-gray-800'}`}>
-                                    {payment.ap.currency === 'USD' && usdPenRate
-                                      ? <>S/ {(Math.round(payment.amount * usdPenRate * 100) / 100).toFixed(2)} <span className="text-[10px] font-normal text-gray-400">($ {payment.amount.toFixed(2)})</span></>
-                                      : <>S/ {payment.amount.toFixed(2)}</>}
+                                  <div className={`text-right font-bold text-sm flex-shrink-0 tabular-nums ${payment.isOverdue?'text-red-600':'text-gray-800'}`}>
+                                    {formatAmount(payment.amount, payment.ap.currency)}
+                                    {payment.ap.currency === 'USD' && apAmountInPen(payment.ap, payment.amount, referenceRate) !== undefined && (
+                                      <span className="block text-[10px] font-normal text-gray-400">≈ S/ {apAmountInPen(payment.ap, payment.amount, referenceRate)!.toFixed(2)}</span>
+                                    )}
                                   </div>
                                 </div>
                                 <div className="flex flex-wrap gap-2 mt-3">
@@ -871,14 +929,14 @@ export function AccountsPayablePage() {
             {selectedAP && <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${(apStatusLabels[selectedAP.status]||{cls:''}).cls}`}>{(apStatusLabels[selectedAP.status]||{label:selectedAP.status}).label}</span>}
           </div>
           <div className="grid grid-cols-3 gap-2">
-            <div className="bg-gray-50 rounded-lg px-3 py-2 text-center border border-gray-100"><div className="text-[10px] text-gray-400 uppercase">Total</div><div className="font-bold text-gray-700 text-xs mt-0.5">{isUsdAP ? '$' : 'S/'} {selectedAP?.totalAmount.toFixed(2)}</div></div>
-            <div className="bg-green-50 rounded-lg px-3 py-2 text-center border border-green-100"><div className="text-[10px] text-green-500 uppercase">Pagado</div><div className="font-bold text-green-700 text-xs mt-0.5">{isUsdAP ? '$' : 'S/'} {selectedAP?.paidAmount.toFixed(2)}</div></div>
-            <div className="bg-red-50 rounded-lg px-3 py-2 text-center border border-red-100"><div className="text-[10px] text-red-400 uppercase">Pendiente</div><div className="font-bold text-red-600 text-xs mt-0.5">{isUsdAP ? '$' : 'S/'} {selectedAP?.pendingAmount.toFixed(2)}</div></div>
+            <div className="bg-gray-50 rounded-lg px-3 py-2 text-center border border-gray-100"><div className="text-[10px] text-gray-400 uppercase">Total</div><div className="font-bold text-gray-700 text-xs mt-0.5">{selectedAP ? formatAmount(selectedAP.totalAmount, selectedAP.currency) : ''}</div></div>
+            <div className="bg-green-50 rounded-lg px-3 py-2 text-center border border-green-100"><div className="text-[10px] text-green-500 uppercase">Pagado</div><div className="font-bold text-green-700 text-xs mt-0.5">S/ {selectedAP?.paidAmount.toFixed(2)}</div></div>
+            <div className="bg-red-50 rounded-lg px-3 py-2 text-center border border-red-100"><div className="text-[10px] text-red-400 uppercase">Pendiente</div><div className="font-bold text-red-600 text-xs mt-0.5">{selectedAP ? formatAmount(apPendingInCurrency(selectedAP), selectedAP.currency) : ''}</div>{isUsdAP && <div className="text-[10px] text-red-400">S/ {selectedPendingPen.toFixed(2)}</div>}</div>
           </div>
           {nextInstallment && (
             <div className="flex items-center justify-between bg-blue-50 border border-blue-100 rounded-xl px-4 py-2.5">
-              <div><div className="text-[11px] text-blue-500 uppercase font-semibold">Próxima cuota</div><div className="text-xs text-blue-500 mt-0.5">Vence: {new Date(nextInstallment.dueDate).toLocaleDateString('es-PE')}</div></div>
-              <div className="font-bold text-blue-700 text-sm">$ {nextInstallment.amount.toFixed(2)}</div>
+              <div><div className="text-[11px] text-blue-500 uppercase font-semibold">Próxima cuota</div><div className="text-xs text-blue-500 mt-0.5">Vence: {formatDueDate(nextInstallment.dueDate)}</div></div>
+              <div className="font-bold text-blue-700 text-sm">{formatAmount(nextInstallment.amount, selectedAP?.currency)}</div>
             </div>
           )}
           <div className="border-t border-gray-100" />
@@ -889,7 +947,8 @@ export function AccountsPayablePage() {
               <input type="number" min="0.01" step="0.01" value={payForm.amount||''} onChange={e=>setPayForm({...payForm,amount:parseFloat(e.target.value)||0})}
                 className={`w-full pl-10 pr-4 py-2.5 border rounded-xl text-sm font-medium outline-none transition-colors ${exceedsPending?'border-red-400 bg-red-50':'border-gray-200 focus:border-primary-400'}`} required />
             </div>
-            {exceedsPending && <p className="mt-1.5 text-xs text-red-600 flex items-center gap-1"><AlertCircle size={12} /> Excede el pendiente (S/ {selectedAP?.pendingAmount.toFixed(2)})</p>}
+            {exceedsPending && <p className="mt-1.5 text-xs text-red-600 flex items-center gap-1"><AlertCircle size={12} /> Excede el pendiente (S/ {selectedPendingPen.toFixed(2)})</p>}
+            {isUsdAP && <p className="mt-1.5 text-xs text-gray-500">Se paga en soles. El pendiente en soles usa el tipo de cambio de la compra.</p>}
           </div>
           <div>
             <label className="block text-sm font-semibold text-gray-700 mb-2">Código Único <span className="text-gray-400 font-normal text-xs">(N° operación / transferencia)</span></label>
@@ -932,6 +991,10 @@ export function AccountsPayablePage() {
               </div>
             )}
           </div>
+          <p role="note" className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-5 text-amber-800">
+            <Info size={14} className="mt-0.5 flex-shrink-0" />
+            <span>Este pago no descuenta la caja. Si sale efectivo de la caja del día, registra también el egreso en <Link to="/cash-register" className="font-semibold underline">Caja</Link>.</span>
+          </p>
           <button type="submit" disabled={exceedsPending || registerAPPayment.isPending || uploadVoucher.isPending}
             className="w-full py-3 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition-colors">
             <DollarSign size={16} />
@@ -945,13 +1008,13 @@ export function AccountsPayablePage() {
         {detailAP && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
-              {[['Proveedor', detailAP.supplier], ['Estado', null], ['Total', `S/ ${detailAP.totalAmount.toFixed(2)}`], ['Pendiente', null]].map(([label], i) => (
+              {[['Proveedor', detailAP.supplier], ['Estado', null], ['Total', null], ['Pendiente', null]].map(([label], i) => (
                 <div key={i} className="bg-gray-50 rounded-lg p-3">
                   <span className="block text-xs text-gray-500">{label}</span>
                   {i===1 ? <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${(apStatusLabels[detailAP.status]||{cls:''}).cls}`}>{(apStatusLabels[detailAP.status]||{label:detailAP.status}).label}</span>
-                  : i===3 ? <span className="text-sm font-bold text-red-600">S/ {detailAP.pendingAmount.toFixed(2)}</span>
+                  : i===3 ? <span className="text-sm font-bold text-red-600">{formatAmount(apPendingInCurrency(detailAP), detailAP.currency)}</span>
                   : i===0 ? <span className="text-sm font-medium">{detailAP.supplier}</span>
-                  : <span className="text-sm font-bold">S/ {detailAP.totalAmount.toFixed(2)}</span>}
+                  : <span className="text-sm font-bold">{formatAmount(detailAP.totalAmount, detailAP.currency)}</span>}
                 </div>
               ))}
             </div>
@@ -968,9 +1031,9 @@ export function AccountsPayablePage() {
                           {!inst.numeroUnico && inst.status==='PENDING' && <span className="px-1.5 py-0.5 bg-orange-100 text-orange-700 rounded text-[10px] font-medium">Sin N° único</span>}
                         </div>
                         <div className="text-right">
-                          <div className="text-sm font-medium">S/ {inst.amount.toFixed(2)}</div>
+                          <div className="text-sm font-medium">{formatAmount(inst.amount, detailAP.currency)}</div>
                           <div className={`text-xs ${inst.status==='PAID'?'text-primary-600':'text-gray-500'}`}>
-                            {inst.status==='PAID' ? `Pagada ${inst.paidDate?new Date(inst.paidDate).toLocaleDateString('es-PE'):''}` : `Vence: ${new Date(inst.dueDate).toLocaleDateString('es-PE')}`}
+                            {inst.status==='PAID' ? `Pagada ${inst.paidDate?new Date(inst.paidDate).toLocaleDateString('es-PE'):''}` : `Vence: ${formatDueDate(inst.dueDate)}`}
                           </div>
                         </div>
                       </div>
@@ -990,7 +1053,7 @@ export function AccountsPayablePage() {
             )}
             {detailAP.paymentScheduleType==='SINGLE_DATE' && detailAP.dueDate && (
               <div className="bg-gray-50 rounded-lg p-3 space-y-2">
-                <div><span className="block text-xs text-gray-500">Fecha de vencimiento</span><span className={`text-sm font-medium ${getDueDateColor(detailAP)}`}>{new Date(detailAP.dueDate).toLocaleDateString('es-PE',{day:'2-digit',month:'long',year:'numeric'})}</span></div>
+                <div><span className="block text-xs text-gray-500">Fecha de vencimiento</span><span className={`text-sm font-medium ${getDueDateColor(detailAP)}`}>{formatDueDate(detailAP.dueDate,{day:'2-digit',month:'long',year:'numeric'})}</span></div>
                 <div>
                   <div className="flex items-center justify-between mb-1"><span className="text-xs text-gray-500">N° único de la letra</span>{!detailAP.numeroUnico && <span className="px-1.5 py-0.5 bg-orange-100 text-orange-700 rounded text-[10px] font-medium">Pendiente</span>}</div>
                   <NumeroUnicoEditor apId={detailAP.id} value={detailAP.numeroUnico} isPending={updateNumero.isPending} onSave={v=>updateNumero.mutate({apId:detailAP.id,data:{numeroUnico:v}})} />
@@ -1067,7 +1130,7 @@ export function AccountsPayablePage() {
               </div>
               {selectedAgreement?.paymentScheduleType === 'INSTALLMENTS' && (() => { const ni = selectedAgreement.installments.find(i=>i.status==='PENDING'); return ni ? (
                 <div className="flex items-center justify-between bg-blue-50 border border-blue-100 rounded-xl px-4 py-2.5">
-                  <div><div className="text-[11px] text-blue-500 uppercase font-semibold">Próxima cuota</div><div className="text-xs text-blue-500 mt-0.5">Vence: {new Date(ni.dueDate).toLocaleDateString('es-PE')}</div></div>
+                  <div><div className="text-[11px] text-blue-500 uppercase font-semibold">Próxima cuota</div><div className="text-xs text-blue-500 mt-0.5">Vence: {formatDueDate(ni.dueDate)}</div></div>
                   <div className="font-bold text-blue-700 text-sm">{agSym} {ni.amount.toFixed(2)}</div>
                 </div>
               ) : null; })()}
@@ -1176,7 +1239,7 @@ export function AccountsPayablePage() {
                       {ap.purchaseRef && <span className="text-xs font-mono font-semibold text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded mr-2">{ap.purchaseRef}</span>}
                       <span className="text-xs text-gray-500">{ap.paymentScheduleType === 'INSTALLMENTS' ? `${ap.installments.filter(i=>i.status==='PENDING').length} cuotas pendientes` : 'Pago único'}</span>
                     </div>
-                    <span className="text-sm font-semibold text-gray-800">{ap.currency === 'USD' ? '$' : 'S/'} {ap.pendingAmount.toFixed(2)}</span>
+                    <span className="text-sm font-semibold text-gray-800">{formatAmount(apPendingInCurrency(ap), ap.currency)}</span>
                   </label>
                 ))}
               </div>
