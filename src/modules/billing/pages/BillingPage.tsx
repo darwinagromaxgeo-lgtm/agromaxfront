@@ -89,7 +89,7 @@ function DocumentSummary({ document }: { document: BillingDocument }) {
     {document.sunatDescription && <div className="rounded-lg bg-gray-50 p-3 text-sm"><strong>Respuesta del servicio{document.sunatCode ? ` · ${document.sunatCode}` : ''}</strong><p className="mt-1 whitespace-pre-wrap">{document.sunatDescription}</p>{document.ticket && <p className="mt-2 text-xs break-all">Ticket: {document.ticket}</p>}</div>}
     {document.status === 'UNKNOWN' && <p className="rounded-lg bg-orange-50 text-orange-900 p-3 text-sm">El resultado requiere revisión. No se habilita un nuevo envío para evitar duplicar un comprobante que pudo haber sido recibido.</p>}
     {document.discardReason && <p className="text-sm text-gray-500">Motivo de descarte: {document.discardReason}</p>}
-    {document.cancelledByCreditNoteId && <p className="rounded-lg bg-gray-100 p-3 text-sm">{document.saleCancelledAt ? 'Venta y comprobante anulados. Stock, cobros y deuda revertidos.' : document.cancelSaleOnAcceptance ? 'Comprobante anulado. Resuelve los demás comprobantes de la venta para completar su anulación.' : 'Comprobante anulado con el flujo anterior, que conservaba la venta y sus pagos.'} {document.cancellationReason}</p>}
+    {document.cancelledByCreditNoteId && <p className="rounded-lg bg-gray-100 p-3 text-sm">{document.saleCancelledAt ? 'Venta y comprobante anulados. Stock, cobros y deuda revertidos.' : document.cancelSaleOnAcceptance ? 'Comprobante anulado. Resuelve los demás comprobantes de la venta para completar su anulación.' : 'Comprobante anulado. La venta está disponible para volver a emitir.'} {document.cancellationReason}</p>}
   </div>;
 }
 

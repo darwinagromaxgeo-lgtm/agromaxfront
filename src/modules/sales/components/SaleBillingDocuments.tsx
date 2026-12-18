@@ -19,7 +19,11 @@ export function SaleBillingBadge({ sale, documents, loading, error }: { sale: Sa
   </div>)}</div>;
 }
 
-export function SaleBillingDocuments({ documents, onPreview }: { documents: BillingDocument[]; onPreview: (document: BillingDocument) => void }) {
+export function SaleBillingDocuments({ documents, onPreview, onCreditNote }: {
+  documents: BillingDocument[];
+  onPreview: (document: BillingDocument) => void;
+  onCreditNote?: (document: BillingDocument) => void;
+}) {
   const [downloading, setDownloading] = useState<string | null>(null);
   const download = async (document: BillingDocument, format: 'pdf' | 'xml' | 'cdr') => {
     setDownloading(`${document.id}:${format}`);
@@ -36,12 +40,15 @@ export function SaleBillingDocuments({ documents, onPreview }: { documents: Bill
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => onPreview(document)} className="inline-flex items-center gap-2 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-xs font-semibold text-primary-700"><Eye size={15} /> Ver A4 y ticket</button>
         <a href={`/billing?documentId=${document.id}`} className="inline-flex items-center rounded-lg border px-3 py-2 text-xs font-medium text-gray-700">Abrir en Facturación</a>
+        {onCreditNote && document.status === 'ACCEPTED' && !document.cancelledByCreditNoteId && <WriteAccess excludeRoles={['VENDEDOR']}>
+          <button type="button" onClick={() => onCreditNote(document)} className="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-xs font-semibold text-primary-700">Emitir nota de crédito</button>
+        </WriteAccess>}
         {document.status === 'ACCEPTED' && !document.cancelledByCreditNoteId && <WriteAccess excludeRoles={['VENDEDOR']}><a href={`/billing?documentId=${document.id}&cancelSale=1`} className="inline-flex items-center rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700">Anular venta con nota de crédito</a></WriteAccess>}
         {(['pdf', 'xml', 'cdr'] as const).filter(format => document[format === 'pdf' ? 'hasPdf' : format === 'xml' ? 'hasXml' : 'hasCdr']).map(format => <button key={format} type="button" disabled={!!downloading} onClick={() => void download(document, format)} className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium text-gray-700 disabled:opacity-50">{downloading === `${document.id}:${format}` ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}{format === 'pdf' ? 'PDF emitido' : format.toUpperCase()}</button>)}
       </div>
     </article>)}
     {documents.length > 0 && !activeFiscalDocuments(documents).length
-      ? <p className="text-xs text-slate-500">{documents.some(document => document.saleCancelledAt) ? 'Venta anulada. Los productos regresaron al stock de su sucursal y se revirtieron sus cobros y su deuda. Los comprobantes y las notas de crédito se conservan en el historial.' : documents.some(document => document.cancelSaleOnAcceptance) ? 'Resuelve los comprobantes restantes para completar la anulación de la venta y devolver su stock.' : 'Estos comprobantes se anularon con el flujo anterior, que conservaba la venta como nota de venta. Puedes anular también la venta desde su opción Anular.'}</p>
+      ? <p className="text-xs text-slate-500">{documents.some(document => document.saleCancelledAt) ? 'Venta anulada. Los productos regresaron al stock de su sucursal y se revirtieron sus cobros y su deuda. Los comprobantes y las notas de crédito se conservan en el historial.' : documents.some(document => document.cancelSaleOnAcceptance) && !documents.some(document => document.cancelSaleOnAcceptance === false) ? 'Resuelve los comprobantes restantes para completar la anulación de la venta y devolver su stock.' : 'Los comprobantes están anulados. La venta está disponible para volver a emitir.'}</p>
       : billingBlocksCancellation(documents) && <p className="text-xs text-slate-500">Esta venta tiene una emisión enviada o pendiente de verificar; la anulación operativa no está disponible.</p>}
   </section>;
 }
