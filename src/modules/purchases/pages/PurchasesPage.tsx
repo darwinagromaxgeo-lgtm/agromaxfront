@@ -1,14 +1,14 @@
 import { WriteAccess } from '../../../shared/components/WriteAccess';
 import { useState, useMemo, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { usePurchases, useUpdateRemisionGuia } from '../hooks/usePurchases';
+import { usePurchases } from '../hooks/usePurchases';
+import { PurchaseGuidesModal } from '../../despatch-guides/components/PurchaseGuidesModal';
 import { useCompanies } from '../../companies/hooks/useCompanies';
 import { useAccountsPayable } from '../../accounts-payable/hooks/useAccountsPayable';
 import { useSuppliers } from '../../suppliers/hooks/useSuppliers';
-import { Modal } from '../../../shared/components/Modal';
 import {
   Plus, ShoppingCart, Eye, ChevronDown, ChevronRight,
-  Search, Building2, AlertCircle, CheckCircle, Clock, TrendingDown, DollarSign, FileText, Archive, Trash2,
+  Search, Building2, AlertCircle, CheckCircle, Clock, TrendingDown, DollarSign, FileText, Archive, Trash2, Truck,
 } from 'lucide-react';
 import type { Purchase, Company, AccountPayable, Supplier } from '../../../shared/types';
 
@@ -69,13 +69,11 @@ export function PurchasesPage() {
   const [companyFilter, setCompanyFilter] = useState('');
   const [supplierSearch, setSupplierSearch] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [remisionModal, setRemisionModal] = useState<{ purchaseId: string; existing?: Purchase['remisionGuia'] } | null>(null);
-  const [remisionForm, setRemisionForm] = useState({ serie: '', correlativo: '', fecha: '' });
+  const [guidesPurchaseId, setGuidesPurchaseId] = useState<string | null>(null);
   const { data, isLoading } = usePurchases({ limit: 500, companyId: companyFilter || undefined });
   const { data: apData } = useAccountsPayable({ limit: 500 });
   const { data: companies } = useCompanies();
   const { data: suppliersData } = useSuppliers({ limit: 500 });
-  const updateRemisionGuia = useUpdateRemisionGuia();
 
   const supplierList: Supplier[] = Array.isArray(suppliersData?.data) ? suppliersData.data : [];
 
@@ -154,21 +152,9 @@ export function PurchasesPage() {
 
   const getCompanyName = (id: string) => companyList.find(c => c.id === id)?.name || '—';
 
-  const openRemisionModal = (e: React.MouseEvent, purchase: Purchase) => {
+  const openGuidesModal = (e: React.MouseEvent, purchase: Purchase) => {
     e.stopPropagation();
-    setRemisionForm({
-      serie: purchase.remisionGuia?.serie || '',
-      correlativo: purchase.remisionGuia?.correlativo || '',
-      fecha: purchase.remisionGuia?.fecha ? purchase.remisionGuia.fecha.slice(0, 10) : '',
-    });
-    setRemisionModal({ purchaseId: purchase.id, existing: purchase.remisionGuia });
-  };
-
-  const handleRemisionSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!remisionModal) return;
-    await updateRemisionGuia.mutateAsync({ id: remisionModal.purchaseId, data: remisionForm });
-    setRemisionModal(null);
+    setGuidesPurchaseId(purchase.id);
   };
 
   return (
@@ -410,12 +396,13 @@ export function PurchasesPage() {
                                   <Eye size={12} /> Ver
                                 </button>
                               )}
-                              <WriteAccess><button
-                                onClick={e => openRemisionModal(e, purchase)}
-                                className={`flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg transition-colors ${purchase.remisionGuia ? 'text-amber-700 bg-amber-50 hover:bg-amber-100' : 'text-gray-400 bg-gray-50 hover:bg-amber-50 hover:text-amber-600'}`}>
-                                <FileText size={12} />
-                                {purchase.remisionGuia ? `${purchase.remisionGuia.serie}-${purchase.remisionGuia.correlativo}` : 'G.R.'}
-                              </button></WriteAccess>
+                              <button
+                                onClick={e => openGuidesModal(e, purchase)}
+                                title="Guías de remisión"
+                                className={`flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg transition-colors ${purchase.remisionGuia ? 'text-amber-700 bg-amber-50 hover:bg-amber-100' : 'text-gray-600 bg-gray-100 hover:bg-amber-50 hover:text-amber-700'}`}>
+                                <Truck size={12} />
+                                {purchase.remisionGuia ? `G.R. ${purchase.remisionGuia.serie}-${purchase.remisionGuia.correlativo}` : 'Guías'}
+                              </button>
                             </div>
                           </div>
                         </div>
@@ -501,10 +488,10 @@ export function PurchasesPage() {
                                     <Eye size={13} /> Ver
                                   </button>
                                 )}
-                                <WriteAccess><button onClick={e => openRemisionModal(e, purchase)} title={purchase.remisionGuia ? `G.R. ${purchase.remisionGuia.serie}-${purchase.remisionGuia.correlativo}` : 'Agregar guía de remisión'} className={`flex items-center gap-1 text-xs font-medium px-2 py-1 rounded transition-colors whitespace-nowrap ${purchase.remisionGuia ? 'text-amber-700 bg-amber-50 hover:bg-amber-100' : 'text-gray-400 hover:text-amber-600 bg-gray-50 hover:bg-amber-50'}`}>
-                                  <FileText size={13} />
-                                  {purchase.remisionGuia ? `${purchase.remisionGuia.serie}-${purchase.remisionGuia.correlativo}` : 'G.R.'}
-                                </button></WriteAccess>
+                                <button onClick={e => openGuidesModal(e, purchase)} title="Guías de remisión" className={`flex items-center gap-1 text-xs font-medium px-2 py-1 rounded transition-colors whitespace-nowrap ${purchase.remisionGuia ? 'text-amber-700 bg-amber-50 hover:bg-amber-100' : 'text-gray-600 bg-gray-100 hover:bg-amber-50 hover:text-amber-700'}`}>
+                                  <Truck size={13} />
+                                  {purchase.remisionGuia ? `G.R. ${purchase.remisionGuia.serie}-${purchase.remisionGuia.correlativo}` : 'Guías'}
+                                </button>
                               </div>
                             </td>
                           </tr>
@@ -543,56 +530,7 @@ export function PurchasesPage() {
 
 
 
-      {/* Modal Guía de Remisión */}
-      <Modal
-        isOpen={!!remisionModal}
-        onClose={() => setRemisionModal(null)}
-        title={remisionModal?.existing ? 'Editar Guía de Remisión' : 'Agregar Guía de Remisión'}
-        size="default"
-      >
-        <form onSubmit={handleRemisionSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Serie</label>
-              <input
-                value={remisionForm.serie}
-                onChange={e => setRemisionForm({ ...remisionForm, serie: e.target.value.toUpperCase() })}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm"
-                placeholder="T001"
-                maxLength={4}
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Correlativo</label>
-              <input
-                value={remisionForm.correlativo}
-                onChange={e => setRemisionForm({ ...remisionForm, correlativo: e.target.value.replace(/\D/g, '').slice(0, 8) })}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm"
-                placeholder="00000001"
-                required
-              />
-            </div>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Fecha</label>
-            <input
-              type="date"
-              value={remisionForm.fecha}
-              onChange={e => setRemisionForm({ ...remisionForm, fecha: e.target.value })}
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm"
-              required
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={updateRemisionGuia.isPending}
-            className="w-full py-2.5 bg-amber-600 text-white rounded-lg hover:bg-amber-700 font-medium text-sm disabled:opacity-50"
-          >
-            {updateRemisionGuia.isPending ? 'Guardando...' : remisionModal?.existing ? 'Actualizar Guía' : 'Guardar Guía'}
-          </button>
-        </form>
-      </Modal>
+      <PurchaseGuidesModal purchase={allPurchases.find(p => p.id === guidesPurchaseId) ?? null} onClose={() => setGuidesPurchaseId(null)} />
     </div>
   );
 }
