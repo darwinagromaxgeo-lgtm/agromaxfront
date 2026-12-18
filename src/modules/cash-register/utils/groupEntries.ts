@@ -1,20 +1,24 @@
 import type { CashRegisterEntry } from '../../../shared/types';
+import { cashMethodKey, entryPaymentMethod } from './cashSummary';
 
 export interface EntryGroup {
-  /** Present when this is a real grouped transaction (>1 entries). */
+  /** Identifier shared by movements of the same transaction. */
   groupId?: string;
-  /** Denormalized total of the group, taken from any of its entries. */
+  /** Sum of the entries included in the group. */
   total?: number;
   /** Entries that make up the group. For singletons this has length 1. */
   entries: CashRegisterEntry[];
 }
 
-export function groupEntries(entries: CashRegisterEntry[]): EntryGroup[] {
+export function groupEntries(entries: CashRegisterEntry[], groupSales = false): EntryGroup[] {
   const byId = new Map<string, EntryGroup>();
   const groups: EntryGroup[] = [];
   for (const entry of entries) {
-    if (entry.paymentGroupId) {
-      const key = `${entry.paymentGroupId}:${Boolean(entry.isDeleted)}`;
+    const groupId = groupSales && entry.category === 'SALE' && entry.type === 'INCOME' && entry.referenceId
+      ? `sale:${entry.referenceId}`
+      : entry.paymentGroupId;
+    if (groupId) {
+      const key = `${groupId}:${Boolean(entry.isDeleted)}`;
       let group = byId.get(key);
       if (!group) { group = { groupId: key, entries: [], total: 0 }; byId.set(key, group); groups.push(group); }
       group.entries.push(entry);
@@ -24,4 +28,20 @@ export function groupEntries(entries: CashRegisterEntry[]): EntryGroup[] {
     }
   }
   return groups;
+}
+
+export function groupPaymentAmounts(entries: CashRegisterEntry[]) {
+  const methods = new Map<string, { key: string; name: string; cents: number }>();
+  for (const entry of entries) {
+    const method = entryPaymentMethod(entry);
+    const key = cashMethodKey(method) || '__unknown';
+    const payment = methods.get(key) ?? {
+      key,
+      name: key === 'efectivo' ? 'Efectivo' : method || 'Sin identificar',
+      cents: 0,
+    };
+    payment.cents += Math.round(entry.amount * 100);
+    methods.set(key, payment);
+  }
+  return [...methods.values()].map(({ key, name, cents }) => ({ key, name, amount: cents / 100 }));
 }

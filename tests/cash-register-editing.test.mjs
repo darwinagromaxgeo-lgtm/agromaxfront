@@ -18,15 +18,17 @@ const byLabel = (root, label) => {
   return field.props.htmlFor ? root.findByProps({ id: field.props.htmlFor }) : field.findByType('input');
 };
 
-async function harness(t, overrides = {}, role = 'ADMIN') {
+async function harness(t, overrides = {}, role = 'ADMIN', historyRegister) {
   const entry = { id: 'entry', type: 'INCOME', category: 'SALE', amount: 118, description: 'Venta de prueba', referenceId: 'sale', referenceType: 'Sale', voucherType: 'BOLETA', voucherSeries: 'BAG3', voucherNumber: '00000001', paymentMethodId: 'cash', paymentMethodName: 'Efectivo', isDeleted: false, editHistory: [], ...overrides };
-  const register = { id: 'register', status: 'OPEN', date: '2026-11-23', openingBalance: 0, entries: [entry] };
+  const register = { id: 'register', status: 'OPEN', date: '2026-11-23', openingBalance: 0, entries: [entry], ...historyRegister };
   const writes = [], reads = [];
   const wrap = data => ({ data: { data } });
   const api = {
     get: async url => {
       reads.push(url);
       if (url === '/cash-registers/today') return wrap(register);
+      if (url === '/cash-registers') return wrap({ data: [register], total: 1 });
+      if (url === '/cash-registers/register') return wrap(register);
       if (url === '/payment-methods') return wrap([{ id: 'cash', name: 'Efectivo', isActive: true }, { id: 'yape', name: 'Yape', isActive: true }]);
       if (url === '/lookup/ruc/20600000001') return wrap({ razonSocial: 'EMPRESA DE PRUEBA', direccion: 'Dirección de prueba' });
       throw Error('Unexpected read: ' + url);
@@ -54,11 +56,12 @@ async function harness(t, overrides = {}, role = 'ADMIN') {
     loaded._compile(ts.transpileModule(readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText, filename);
     return loaded.exports;
   };
-  const { CashRegisterPage } = load(path.join(base, 'src/modules/cash-register/pages/CashRegisterPage.tsx'));
+  const name = historyRegister ? 'CashRegisterHistoryPage' : 'CashRegisterPage';
+  const Page = load(path.join(base, 'src/modules/cash-register/pages', name + '.tsx'))[name];
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false, gcTime: Infinity } } });
   let tree;
   const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => new Promise(resolve => setTimeout(resolve, 5))); };
-  await act(async () => { tree = TestRenderer.create(React.createElement(MemoryRouter, {}, React.createElement(QueryClientProvider, { client }, React.createElement(CashRegisterPage)))); });
+  await act(async () => { tree = TestRenderer.create(React.createElement(MemoryRouter, {}, React.createElement(QueryClientProvider, { client }, React.createElement(Page)))); });
   await settle();
   t.after(() => { act(() => tree.unmount()); client.clear(); });
   const openEdit = async () => { await act(async () => tree.root.findAllByProps({ title: 'Editar' })[0].props.onClick()); };
@@ -187,5 +190,50 @@ test('a seller can look up an expense RUC without accessing or creating supplier
   assert.equal(h.tree.root.findByProps({ id: 'cash-entry-description' }).props.value, 'EMPRESA DE PRUEBA');
   assert.ok(h.reads.includes('/lookup/ruc/20600000001'));
   assert.ok(!h.reads.some(url => url.startsWith('/suppliers')));
+  assert.equal(h.writes.length, 0);
+});
+
+test('historical cash shows every collected sale with its tenders and keeps credit payments separate', async t => {
+  const movement = { type: 'INCOME', category: 'SALE', voucherType: 'NONE', isDeleted: false, createdAt: '2026-12-11T20:22:00Z' };
+  const mixed = { ...movement, category: 'SALE', description: 'Producto de venta mixta', referenceId: 'mixed-sale', voucherType: 'BOLETA', voucherSeries: 'BAG3', voucherNumber: '00000032' };
+  const entries = [
+    { ...mixed, id: 'cash-tender', amount: 25.10, description: mixed.description + ' [Efectivo]' },
+    { ...mixed, id: 'cash-tender-2', amount: 0.90, paymentMethodName: 'EFÉCTIVO' },
+    { ...mixed, id: 'yape-tender', amount: 14, paymentMethodName: 'Yape' },
+    { ...movement, id: 'bank-tender', referenceId: 'bank-sale', description: 'Producto pagado por transferencia', paymentMethodName: 'Transferencia', amount: 45 },
+    { ...movement, id: 'credit-tender', category: 'CREDIT_PAYMENT', referenceId: 'credit', description: 'Abono de prueba', paymentMethodName: 'Yape', amount: 20 },
+    { ...movement, id: 'old-tender', description: 'Venta antigua', amount: 9 },
+    { ...movement, id: 'voided-tender', referenceId: 'voided', description: 'Venta anulada de prueba', paymentMethodName: 'Yape', amount: 5, isDeleted: true },
+  ];
+  const h = await harness(t, {}, 'ADMIN', { date: '2026-12-11', status: 'CLOSED', openingBalance: 100, entries });
+  const button = label => h.tree.root.findAllByType('button').find(node => text(node).trim() === label);
+  await act(async () => button('Detalle').props.onClick());
+  await h.settle();
+  const panel = () => h.tree.root.findByProps({ 'aria-label': 'Ventas cobradas' });
+  const rows = () => panel().findByType('tbody').findAllByType('tr');
+  assert.equal(button('Ventas cobradas').props['aria-pressed'], true);
+  assert.equal(rows().length, 3);
+  const mixedRow = text(rows()[0]);
+  for (const example of ['Producto de venta mixta', 'Boleta BAG3-00000032', 'EfectivoS/ 26.00', 'YapeS/ 14.00', '+ S/ 40.00']) {
+    assert.ok(mixedRow.includes(example), example);
+  }
+  assert.match(text(rows()[1]), /TransferenciaS\/ 45\.00/);
+  assert.match(text(rows()[2]), /Sin identificar/);
+  assert.doesNotMatch(text(panel()), /Abono de prueba|Venta anulada de prueba/);
+
+  await act(async () => panel().findByType('select').props.onChange({ target: { value: 'yape' } }));
+  assert.equal(rows().length, 1);
+  assert.equal(text(rows()[0]), mixedRow);
+  await act(async () => panel().findByProps({ type: 'checkbox' }).props.onChange({ target: { checked: true } }));
+  assert.match(text(panel()), /Venta anulada de prueba/);
+  await act(async () => panel().findByType('select').props.onChange({ target: { value: '' } }));
+  await act(async () => panel().findByProps({ type: 'search' }).props.onChange({ target: { value: 'BAG3-00000032' } }));
+  assert.equal(rows().length, 1);
+  assert.equal(text(rows()[0]), mixedRow);
+
+  await act(async () => button('Todos los movimientos').props.onClick());
+  assert.match(text(h.tree.root.findByProps({ 'aria-label': 'Todos los movimientos' })), /Abono de prueba/);
+  await act(async () => button('Resumen y arqueo').props.onClick());
+  assert.match(text(h.tree.root.findByProps({ 'aria-label': 'Desglose de caja' })), /De dónde llegaron los ingresos.*Abonos de créditos/);
   assert.equal(h.writes.length, 0);
 });

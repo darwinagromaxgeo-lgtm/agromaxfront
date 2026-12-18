@@ -47,6 +47,14 @@ export function CashHistoryBreakdown({ register, summary }: { register: CashRegi
         </div>)}
       </dl>
     </div>
+    <div className="rounded-xl border border-gray-200 p-4">
+      <h3 className="font-bold text-gray-900">De dónde llegaron los ingresos</h3>
+      <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
+        <div><dt className="text-gray-600">Ventas cobradas</dt><dd className="mt-1 font-bold">{money(summary.sources.sales)}</dd></div>
+        <div><dt className="text-gray-600">Abonos de créditos</dt><dd className="mt-1 font-bold">{money(summary.sources.creditPayments)}</dd></div>
+        <div><dt className="text-gray-600">Aportes y otros ingresos</dt><dd className="mt-1 font-bold">{money(summary.sources.otherIncome)}</dd></div>
+      </dl>
+    </div>
     <dl className="grid gap-3 rounded-xl border border-gray-200 p-4 text-sm sm:grid-cols-2">
       <div><dt className="font-semibold text-gray-800">Pagado con otra caja o fondo</dt><dd className="mt-1 font-bold text-indigo-700">{money(summary.externalExpense)}</dd></div>
       <div><dt className="font-semibold text-gray-800">Saldo general de esta caja</dt><dd className="mt-1 font-bold">{money(register.closingBalance ?? summary.balance)}</dd><p className="mt-1 text-xs text-gray-500">Apertura + ingresos − egresos de caja, incluidos los métodos digitales.</p></div>

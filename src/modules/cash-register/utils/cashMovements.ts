@@ -8,7 +8,7 @@ export function filterCashEntries(entries: CashRegisterEntry[], filters: { searc
     && (!filters.type || e.type === filters.type)
     && (!filters.category || e.category === filters.category)
     && (!filters.method || (cashMethodKey(entryPaymentMethod(e)) || '__unknown') === filters.method)
-    && (!search || [e.description, e.referenceId, e.voucherSeries, e.voucherNumber, entryPaymentMethod(e), e.deleteReason, e.fundingNote].filter(Boolean).join(' ').toLocaleLowerCase('es').includes(search)));
+    && (!search || [e.description, e.referenceId, [e.voucherSeries, e.voucherNumber].filter(Boolean).join('-'), entryPaymentMethod(e), e.deleteReason, e.fundingNote].filter(Boolean).join(' ').toLocaleLowerCase('es').includes(search)));
 }
 
 export function movementsWorkbook(entries: CashRegisterEntry[]) {

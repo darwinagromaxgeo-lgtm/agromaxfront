@@ -1,25 +1,24 @@
 import { WriteAccess } from '../../../shared/components/WriteAccess';
-import React, { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCashRegisters, useCashRegisterById, useCloseCashRegister } from '../hooks/useCashRegister';
 import { Pagination } from '../../../shared/components/Pagination';
 import { Modal } from '../../../shared/components/Modal';
-import {
-  History, Wallet, Lock, ChevronDown, ChevronRight, Layers,
-  TrendingUp, TrendingDown, ArrowRightLeft, Eye, CalendarDays, Receipt,
-} from 'lucide-react';
-import type { CashRegister, CashRegisterEntry } from '../../../shared/types';
+import { History, Wallet, Lock, ArrowRightLeft, Eye, CalendarDays } from 'lucide-react';
+import type { CashRegister } from '../../../shared/types';
 import { getTodayDateString, getMonthRange } from '../../../shared/utils/date.util';
-import { groupEntries } from '../utils/groupEntries';
 import { CashCloseForm } from '../components/CashCloseForm';
-import { CashHistoryBreakdown, CashCountResult, CashMetric, cashCategoryLabels, money } from '../components/CashOverview';
-import { ExpenseFundingDetail } from '../components/ExpenseFundingFields';
-import { entryPaymentMethod, summarizeCash } from '../utils/cashSummary';
-import { cashBalancesForExpenses } from '../utils/expenseFunding';
+import { CashHistoryBreakdown, CashCountResult, CashMetric, money } from '../components/CashOverview';
+import { CashHistoryMovements, cashHistoryTime } from '../components/CashHistoryMovements';
+import { summarizeCash } from '../utils/cashSummary';
 import { CashPageHeader } from '../components/CashPageHeader';
 import { useAuth } from '../../../app/providers/AuthProvider';
 
-const categoryLabels = cashCategoryLabels;
+const detailViews = [
+  { key: 'sales', label: 'Ventas cobradas' },
+  { key: 'movements', label: 'Todos los movimientos' },
+  { key: 'summary', label: 'Resumen y arqueo' },
+] as const;
 
 function formatDate(dateStr: string) {
   return new Date(dateStr + 'T12:00:00').toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
@@ -35,7 +34,7 @@ export function CashRegisterHistoryPage() {
   const [showDetail, setShowDetail] = useState(false);
   const [showCloseModal, setShowCloseModal] = useState(false);
   const [closeTarget, setCloseTarget] = useState<CashRegister | null>(null);
-  const [expandedDetailGroups, setExpandedDetailGroups] = useState<Set<string>>(new Set());
+  const [detailView, setDetailView] = useState<typeof detailViews[number]['key']>('sales');
 
   const { data, isLoading, isError, refetch } = useCashRegisters({ page, limit: 20, startDate: startDate || undefined, endDate: endDate || undefined });
   const { data: loadedDetail } = useCashRegisterById(selectedId);
@@ -49,13 +48,8 @@ export function CashRegisterHistoryPage() {
   const lastWeekStart = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
   const setRange = (start: string, end: string) => { setStartDate(start); setEndDate(end); setPage(1); };
 
-  const openDetail = (reg: CashRegister) => { setSelectedId(reg.id); setExpandedDetailGroups(new Set()); setShowDetail(true); };
+  const openDetail = (reg: CashRegister) => { setSelectedId(reg.id); setDetailView('sales'); setShowDetail(true); };
   const openClose = (reg: CashRegister) => { setCloseTarget(reg); setShowCloseModal(true); };
-
-
-  const toggleDetailGroup = (id: string) => setExpandedDetailGroups(prev => {
-    const next = new Set(prev); next.has(id) ? next.delete(id) : next.add(id); return next;
-  });
 
   const rows = registers.map(register => ({ register, summary: summarizeCash(register.openingBalance, register.entries) }));
   const periodSummary = rows.reduce((totals, { register, summary }) => ({
@@ -64,64 +58,6 @@ export function CashRegisterHistoryPage() {
     externalExpense: totals.externalExpense + summary.externalExpense,
     open: totals.open + Number(register.status === 'OPEN'),
   }), { income: 0, expense: 0, externalExpense: 0, open: 0 });
-
-  // Detail data
-  const detailEntries: CashRegisterEntry[] = detail?.entries || [];
-  const detailGroups = useMemo(() => groupEntries(detailEntries), [detailEntries]);
-  const detailActive = detailEntries.filter(e => !e.isDeleted);
-  const detailSummary = summarizeCash(detail?.openingBalance ?? 0, detailEntries);
-  const cashBalances = cashBalancesForExpenses(detail?.openingBalance ?? 0, detailEntries);
-
-  const renderDetailEntry = (e: CashRegisterEntry, nested: boolean, key: React.Key) => {
-    const cash = cashBalances.get(e.id);
-    return (
-    <tr key={key} className={`border-b border-gray-50 transition-colors
-      ${e.isDeleted ? 'opacity-40 bg-red-50/20' : e.type === 'INCOME' ? 'hover:bg-primary-50/40' : 'hover:bg-red-50/40'}
-      ${nested ? 'bg-gray-50/40' : ''}`}>
-      <td className={`px-3 py-2.5 ${nested ? 'pl-8' : ''}`}>
-        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold
-          ${e.type === 'INCOME' ? 'bg-primary-100 text-primary-700' : 'bg-red-100 text-red-700'}`}>
-          {e.type === 'INCOME' ? <TrendingUp size={9} /> : <TrendingDown size={9} />}
-          {e.type === 'INCOME' ? 'Ingreso' : 'Egreso'}
-        </span>
-        {e.createdAt && (
-          <div className="text-[10px] text-gray-400 mt-0.5 font-mono">
-            {new Date(e.createdAt).toLocaleTimeString('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit' })}
-          </div>
-        )}
-      </td>
-      <td className="px-3 py-2.5">
-        <span className="text-[10px] text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded-full font-medium">
-          {categoryLabels[e.category] || e.category}
-        </span>
-      </td>
-      <td className="px-3 py-2.5">
-        <div className="text-xs text-gray-700 leading-snug">
-          {e.description.replace(/\s*\[.*?\]\s*$/, '')}
-          <div className="mt-1 font-semibold text-gray-500">{entryPaymentMethod(e) || 'Método sin identificar'}</div>
-          <ExpenseFundingDetail entry={e} />
-          {cash && <div className="mt-1 text-xs text-gray-600">
-            Efectivo registrado antes {money(cash.before)} · Después {money(cash.after)}
-            {cash.after < 0 && <p className="mt-0.5 font-semibold text-red-700">El egreso supera el efectivo registrado. Revisa el origen del dinero.</p>}
-          </div>}
-        </div>
-        {e.isDeleted && <div className="text-[10px] text-red-500 mt-0.5 font-medium">✕ Anulado</div>}
-      </td>
-      <td className="px-3 py-2.5 text-center">
-        {e.voucherType === 'BOLETA'
-          ? <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-primary-100 text-primary-700">Boleta</span>
-          : e.voucherType === 'FACTURA'
-            ? <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-blue-100 text-blue-700">Factura</span>
-            : <span className="text-gray-300 text-xs">—</span>}
-      </td>
-      <td className={`px-3 py-2.5 text-right font-bold text-xs ${e.type === 'INCOME' ? 'text-primary-700' : 'text-red-600'}`}>
-        <span className="font-normal opacity-60 mr-0.5">{e.type === 'INCOME' ? '+' : '−'}</span>
-        S/ {e.amount.toFixed(2)}
-      </td>
-    </tr>
-    );
-  };
-
   return (
     <div>
       <CashPageHeader history branchName={selectedBranch?.name} />
@@ -244,93 +180,37 @@ export function CashRegisterHistoryPage() {
         <Pagination page={page} totalPages={Math.ceil(total / 20)} onPageChange={setPage} />
       </div>
 
-      {/* ── Modal detalle ── */}
-      <Modal isOpen={showDetail} onClose={() => setShowDetail(false)}
-        title={`Caja del ${detail?.date ? formatDate(detail.date) : '...'}`} size="lg">
-        <div className="space-y-4">
-
-          {/* Status + notes */}
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold
-              ${detail?.status === 'CLOSED' ? 'bg-gray-100 text-gray-500' : 'bg-primary-100 text-primary-700'}`}>
-              {detail?.status === 'CLOSED' ? '● Cerrada' : '● Abierta'}
+      <Modal
+        isOpen={showDetail}
+        onClose={() => setShowDetail(false)}
+        title={detail ? `Caja del ${formatDate(detail.date)}` : 'Detalle de caja'}
+        description={selectedBranch?.name && <p className="mt-1 text-sm text-gray-600">{selectedBranch.name}</p>}
+        size="2xl"
+      >
+        {detail && <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-gray-600">
+            <span className={`rounded-full px-2.5 py-1 font-semibold ${detail.status === 'CLOSED' ? 'bg-gray-100 text-gray-700' : 'bg-primary-50 text-primary-700'}`}>
+              {detail.status === 'CLOSED' ? 'Cerrada' : 'Abierta'}
             </span>
-            {detail?.notes && !detail.cashCount && (
-              <span className="text-xs text-gray-500 italic">"{detail.notes}"</span>
-            )}
+            {detail.createdAt && <span>Apertura {cashHistoryTime(detail.createdAt)}</span>}
+            {detail.closedAt && <span>Cierre {cashHistoryTime(detail.closedAt)}</span>}
+            {detail.notes && !detail.cashCount && <span>{detail.notes}</span>}
           </div>
-
-          {detail && <><CashHistoryBreakdown register={detail} summary={detailSummary} /><CashCountResult register={detail} /></>}
-          {/* Entries */}
-          <div className="border border-gray-100 rounded-xl overflow-hidden">
-            <div className="flex items-center gap-2 px-4 py-2.5 bg-gray-50/60 border-b border-gray-100">
-              <Receipt size={13} className="text-gray-400" />
-              <span className="text-xs font-semibold text-gray-600">Movimientos</span>
-              {detailActive.length > 0 && (
-                <span className="px-1.5 py-0.5 bg-gray-200 text-gray-600 text-[10px] font-semibold rounded-full">{detailActive.length}</span>
-              )}
-            </div>
-            <div className="max-h-72 overflow-y-auto">
-              <table className="w-full">
-                <thead className="sticky top-0 bg-white border-b border-gray-100 z-10">
-                  <tr>
-                    <th className="px-3 py-2 text-left text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Tipo</th>
-                    <th className="px-3 py-2 text-left text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Categoría</th>
-                    <th className="px-3 py-2 text-left text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Descripción</th>
-                    <th className="px-3 py-2 text-center text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Comprobante</th>
-                    <th className="px-3 py-2 text-right text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Monto</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {detailGroups.length === 0 && (
-                    <tr><td colSpan={5} className="px-3 py-8 text-center text-xs text-gray-400">Sin movimientos</td></tr>
-                  )}
-                  {detailGroups.map((g, gi) => {
-                    if (!g.groupId || g.entries.length === 1) {
-                      return renderDetailEntry(g.entries[0], false, gi);
-                    }
-                    const isOpen = expandedDetailGroups.has(g.groupId);
-                    const first = g.entries[0];
-                    const groupTotal = g.total ?? g.entries.reduce((s, e) => s + e.amount, 0);
-                    const baseDesc = first.description.replace(/\s*\(\d+ de \d+\)\s*$/, '').replace(/\s*\[.*?\]\s*$/, '');
-                    return (
-                      <React.Fragment key={g.groupId}>
-                        <tr onClick={() => toggleDetailGroup(g.groupId!)}
-                          className={`cursor-pointer border-b border-gray-50 transition-colors ${first.type === 'INCOME' ? 'bg-primary-50/30 hover:bg-primary-50/60' : 'bg-red-50/30 hover:bg-red-50/60'}`}>
-                          <td className="px-3 py-2.5">
-                            <span className="inline-flex items-center gap-1 text-[10px]">
-                              <span className="text-gray-400">{isOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}</span>
-                              <span className={`font-semibold ${first.type === 'INCOME' ? 'text-primary-700' : 'text-red-600'}`}>
-                                {first.type === 'INCOME' ? 'Ingreso' : 'Egreso'}
-                              </span>
-                            </span>
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <span className="text-[10px] text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded-full font-medium">
-                              {categoryLabels[first.category] || first.category}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2.5 text-xs">
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[10px] font-semibold mr-1.5">
-                              <Layers size={9} /> Grupo · {g.entries.length}
-                            </span>
-                            <span className="text-gray-700">{baseDesc}</span>
-                          </td>
-                          <td className="px-3 py-2.5 text-center"><span className="text-gray-300 text-xs">—</span></td>
-                          <td className={`px-3 py-2.5 text-right font-bold text-xs ${first.type === 'INCOME' ? 'text-primary-700' : 'text-red-600'}`}>
-                            <span className="font-normal opacity-60 mr-0.5">{first.type === 'INCOME' ? '+' : '−'}</span>
-                            S/ {groupTotal.toFixed(2)}
-                          </td>
-                        </tr>
-                        {isOpen && g.entries.map(e => renderDetailEntry(e, true, `${g.groupId}-${e.id}`))}
-                      </React.Fragment>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+          <nav aria-label="Detalle de caja" className="flex flex-wrap gap-1 border-b border-gray-200">
+            {detailViews.map(view => (
+              <button key={view.key} type="button" onClick={() => setDetailView(view.key)} aria-pressed={detailView === view.key}
+                className={`border-b-2 px-3 py-2 text-sm font-semibold ${detailView === view.key ? 'border-primary-600 text-primary-800' : 'border-transparent text-gray-600 hover:text-gray-900'}`}>
+                {view.label}
+              </button>
+            ))}
+          </nav>
+          {detailView === 'summary'
+            ? <>
+                <CashHistoryBreakdown register={detail} summary={summarizeCash(detail.openingBalance, detail.entries)} />
+                <CashCountResult register={detail} />
+              </>
+            : <CashHistoryMovements key={`${detail.id}:${detailView}`} register={detail} salesOnly={detailView === 'sales'} />}
+        </div>}
       </Modal>
 
       <WriteAccess><Modal isOpen={showCloseModal} onClose={() => setShowCloseModal(false)} title={`Cerrar caja — ${closeTarget?.date || ''}`}>
