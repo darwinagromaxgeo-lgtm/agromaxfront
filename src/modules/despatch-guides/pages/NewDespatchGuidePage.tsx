@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { ArrowLeft, Plus, Trash2, Truck } from 'lucide-react';
+import { ArrowLeft, Loader2, Plus, Search, Trash2, Truck } from 'lucide-react';
+import { UbigeoPicker } from '../../../shared/components/UbigeoPicker';
+import { lookupService, type RucResult } from '../../../shared/services/lookupService';
 import { despatchGuideService, despatchStates, type DespatchItem } from '../services/despatchGuideService';
 
 const errorMessage = (error: any) => { const message = error?.response?.data?.message; return Array.isArray(message) ? message[0] : message || error?.message || 'No se pudo emitir la guía'; };
@@ -24,12 +26,41 @@ export function NewDespatchGuidePage() {
   const set = (change: Partial<typeof form>) => setForm(previous => ({ ...previous, ...change }));
   const privateTransport = form.transportMode === '02';
   const startDateRequired = privateTransport || !!form.vehiclePlate;
+  const [fiscal, setFiscal] = useState<RucResult | null>(null);
+  const [carrierLookup, setCarrierLookup] = useState<{ loading: boolean; result?: RucResult; error?: string }>({ loading: false });
 
   useEffect(() => {
     if (!preparation.data) return;
     setItems(preparation.data.items);
-    setForm(previous => ({ ...previous, departureAddress: previous.departureAddress || preparation.data.purchase.supplierAddress, arrivalAddress: previous.arrivalAddress || preparation.data.status.arrivalAddress }));
+    setForm(previous => ({ ...previous, departureAddress: previous.departureAddress || preparation.data.purchase.supplierAddress, arrivalAddress: previous.arrivalAddress || preparation.data.status.arrivalAddress, arrivalUbigeo: previous.arrivalUbigeo || preparation.data.status.arrivalUbigeo || '' }));
   }, [preparation.data]);
+
+  // The supplier's fiscal address and district come from SUNAT through the RUC lookup already used elsewhere.
+  const supplierRuc = preparation.data?.purchase.supplierRuc || '';
+  useEffect(() => {
+    if (!/^\d{11}$/.test(supplierRuc)) return;
+    let alive = true;
+    lookupService.searchByRuc(supplierRuc).then(result => {
+      if (!alive) return;
+      setFiscal(result);
+      setForm(previous => ({ ...previous, departureAddress: previous.departureAddress || result.direccion || '', departureUbigeo: previous.departureUbigeo || result.ubigeo || '' }));
+    }).catch(() => { /* the user can still fill the address by hand */ });
+    return () => { alive = false; };
+  }, [supplierRuc]);
+
+  const searchCarrier = async (ruc = form.carrierRuc) => {
+    if (!/^\d{11}$/.test(ruc)) { setCarrierLookup({ loading: false, error: 'El RUC tiene 11 dígitos' }); return; }
+    setCarrierLookup({ loading: true });
+    try {
+      const result = await lookupService.searchByRuc(ruc);
+      setCarrierLookup({ loading: false, result });
+      if (result.razonSocial) set({ carrierName: result.razonSocial });
+    } catch (error) {
+      setCarrierLookup({ loading: false, error: errorMessage(error) });
+    }
+  };
+  const carrierWarning = carrierLookup.result && ((carrierLookup.result.estado && carrierLookup.result.estado !== 'ACTIVO') || (carrierLookup.result.condicion && carrierLookup.result.condicion !== 'HABIDO'))
+    ? `Este RUC figura como ${[carrierLookup.result.estado, carrierLookup.result.condicion].filter(Boolean).join(' y ')} en SUNAT.` : '';
 
   const create = useMutation({
     mutationFn: despatchGuideService.create,
@@ -46,7 +77,7 @@ export function NewDespatchGuidePage() {
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!/^\d{6}$/.test(form.departureUbigeo) || !/^\d{6}$/.test(form.arrivalUbigeo)) { toast.error('El ubigeo de partida y de llegada tiene 6 dígitos'); return; }
+    if (!/^\d{6}$/.test(form.departureUbigeo) || !/^\d{6}$/.test(form.arrivalUbigeo)) { toast.error('Elige el distrito de partida y el de llegada'); return; }
     if (!(Number(form.grossWeight) > 0)) { toast.error('Indica el peso bruto total de la carga'); return; }
     if (items.length === 0 || items.some(item => !item.description.trim() || !(item.quantity > 0))) { toast.error('Revisa la descripción y la cantidad de cada bien'); return; }
     if (!window.confirm(preparation.data?.status.simulation ? '¿Generar la guía en modo de simulación?' : 'Se enviará la guía de remisión a SUNAT. Una guía emitida no se puede editar. ¿Continuar?')) return;
@@ -91,13 +122,21 @@ export function NewDespatchGuidePage() {
           <div><label className={label} htmlFor="guide-unit">Unidad de peso</label><select id="guide-unit" value={form.weightUnit} onChange={e => set({ weightUnit: e.target.value })} className={input}><option value="KGM">Kilogramos</option><option value="TNE">Toneladas</option></select></div>
           <div><label className={label} htmlFor="guide-packages">Bultos (opcional)</label><input id="guide-packages" type="number" min="1" step="1" value={form.packages} onChange={e => set({ packages: e.target.value })} className={input} /></div>
         </div>
-        <div className="grid gap-3 sm:grid-cols-[9rem_1fr]">
-          <div><label className={label} htmlFor="guide-from-ubigeo">Ubigeo de partida</label><input id="guide-from-ubigeo" inputMode="numeric" maxLength={6} required placeholder="6 dígitos" value={form.departureUbigeo} onChange={e => set({ departureUbigeo: e.target.value.replace(/\D/g, '') })} className={input} /></div>
-          <div><label className={label} htmlFor="guide-from">Punto de partida (almacén del proveedor)</label><input id="guide-from" required maxLength={500} value={form.departureAddress} onChange={e => set({ departureAddress: e.target.value })} className={input} /></div>
-          <div><label className={label} htmlFor="guide-to-ubigeo">Ubigeo de llegada</label><input id="guide-to-ubigeo" inputMode="numeric" maxLength={6} required placeholder="6 dígitos" value={form.arrivalUbigeo} onChange={e => set({ arrivalUbigeo: e.target.value.replace(/\D/g, '') })} className={input} /></div>
-          <div><label className={label} htmlFor="guide-to">Punto de llegada (tu local)</label><input id="guide-to" required maxLength={500} value={form.arrivalAddress} onChange={e => set({ arrivalAddress: e.target.value })} className={input} /></div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-2 rounded-lg border border-gray-100 bg-gray-50 p-3">
+            <p className="text-xs font-bold uppercase tracking-wide text-gray-500">Partida · almacén del proveedor</p>
+            <div><label className={label} htmlFor="guide-from">Dirección</label><input id="guide-from" required maxLength={500} value={form.departureAddress} onChange={e => set({ departureAddress: e.target.value })} className={input} /></div>
+            <div><label className={label} htmlFor="guide-from-ubigeo">Distrito</label><UbigeoPicker id="guide-from-ubigeo" required value={form.departureUbigeo} onChange={code => set({ departureUbigeo: code })} /></div>
+            {fiscal?.direccion && (form.departureAddress !== fiscal.direccion || (fiscal.ubigeo && form.departureUbigeo !== fiscal.ubigeo)) && <p className="text-xs text-gray-500">Dirección fiscal según SUNAT: {fiscal.direccion}{fiscal.distrito ? ` (${fiscal.distrito})` : ''}. <button type="button" onClick={() => set({ departureAddress: fiscal.direccion, ...(fiscal.ubigeo ? { departureUbigeo: fiscal.ubigeo } : {}) })} className="font-semibold text-primary-700 hover:underline">Usar esta</button></p>}
+            {fiscal?.direccion && form.departureAddress === fiscal.direccion && <p className="text-xs text-gray-500">Tomada de SUNAT. Cámbiala si la mercadería sale de otro almacén del proveedor.</p>}
+          </div>
+          <div className="space-y-2 rounded-lg border border-gray-100 bg-gray-50 p-3">
+            <p className="text-xs font-bold uppercase tracking-wide text-gray-500">Llegada · tu local</p>
+            <div><label className={label} htmlFor="guide-to">Dirección</label><input id="guide-to" required maxLength={500} value={form.arrivalAddress} onChange={e => set({ arrivalAddress: e.target.value })} className={input} /></div>
+            <div><label className={label} htmlFor="guide-to-ubigeo">Distrito</label><UbigeoPicker id="guide-to-ubigeo" required value={form.arrivalUbigeo} onChange={code => set({ arrivalUbigeo: code })} /></div>
+            {!status.arrivalUbigeo && <p className="text-xs text-gray-500">Guarda el distrito en <Link to="/branches" className="font-semibold text-primary-700 hover:underline">Sucursales</Link> para que se complete solo.</p>}
+          </div>
         </div>
-        <p className="text-xs text-gray-500">El ubigeo es el código de distrito de 6 dígitos (INEI). Ejemplo: 130201 corresponde a Ascope.</p>
       </section>
 
       <section className="space-y-3 rounded-xl border border-gray-200 bg-white p-4">
@@ -111,7 +150,14 @@ export function NewDespatchGuidePage() {
         </div>
         <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={form.lightVehicle} onChange={e => set({ lightVehicle: e.target.checked })} /> El traslado es en un vehículo menor (auto, camioneta SUV, moto: categoría M1 o L)</label>
         {!privateTransport && <div className="grid gap-3 sm:grid-cols-3">
-          <div><label className={label} htmlFor="guide-carrier-ruc">RUC del transportista</label><input id="guide-carrier-ruc" inputMode="numeric" maxLength={11} required={needsTransportData} value={form.carrierRuc} onChange={e => set({ carrierRuc: e.target.value.replace(/\D/g, '') })} className={input} /></div>
+          <div><label className={label} htmlFor="guide-carrier-ruc">RUC del transportista</label>
+            <div className="flex gap-1.5">
+              <input id="guide-carrier-ruc" inputMode="numeric" maxLength={11} required={needsTransportData} value={form.carrierRuc} onChange={e => { const ruc = e.target.value.replace(/\D/g, ''); set({ carrierRuc: ruc }); setCarrierLookup({ loading: false }); if (ruc.length === 11) searchCarrier(ruc); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); searchCarrier(); } }} className={input} />
+              <button type="button" onClick={() => searchCarrier()} disabled={carrierLookup.loading} title="Buscar en SUNAT" className="rounded-lg border border-gray-200 px-2.5 text-gray-600 hover:bg-gray-50 disabled:opacity-50">{carrierLookup.loading ? <Loader2 size={15} className="animate-spin" /> : <Search size={15} />}</button>
+            </div>
+            {carrierLookup.error && <p className="mt-1 text-xs text-red-700">{carrierLookup.error}</p>}
+            {carrierWarning && <p className="mt-1 text-xs text-amber-700">{carrierWarning}</p>}
+          </div>
           <div><label className={label} htmlFor="guide-carrier-name">Razón social</label><input id="guide-carrier-name" required={needsTransportData || !!form.carrierRuc} maxLength={250} value={form.carrierName} onChange={e => set({ carrierName: e.target.value })} className={input} /></div>
           <div><label className={label} htmlFor="guide-carrier-mtc">Registro MTC (opcional)</label><input id="guide-carrier-mtc" maxLength={20} value={form.carrierMtc} onChange={e => set({ carrierMtc: upper(e.target.value) })} className={input} /></div>
         </div>}

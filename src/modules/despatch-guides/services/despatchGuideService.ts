@@ -1,7 +1,7 @@
 import { api } from '../../../shared/services/api';
 
 export type DespatchGuideStatus = 'SENDING' | 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'UNKNOWN' | 'SIMULATED';
-export interface DespatchAvailability { ready: boolean; simulation: boolean; series: string; issuerRuc: string; issuerName: string; arrivalAddress: string; message: string }
+export interface DespatchAvailability { ready: boolean; simulation: boolean; series: string; issuerRuc: string; issuerName: string; arrivalAddress: string; arrivalUbigeo?: string; message: string }
 export interface DespatchGuide {
   id: string; number: string; status: DespatchGuideStatus; environment: string; purchaseId?: string; supplierName?: string; supplierRuc?: string;
   relatedDocument?: string; transferDate: string; transportMode: string; sunatCode?: string; sunatDescription?: string; issuedAt?: string; createdAt?: string;
