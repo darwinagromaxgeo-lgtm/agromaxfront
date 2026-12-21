@@ -258,6 +258,79 @@ export function DashboardPage() {
   const firstName = (user?.fullName || user?.username || '').split(' ')[0];
   const isVendedor = user?.role === 'VENDEDOR';
 
+  // Tipo de cambio USD/PEN: referencia para leer los saldos en dólares.
+  const exchangeCard = (
+      <div className="bg-white rounded-xl shadow-card p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+          <div>
+            <h2 className="text-lg font-semibold text-gray-800 flex items-center gap-2">
+              <DollarSign size={20} className="text-green-600" />
+              Tipo de Cambio USD / PEN
+            </h2>
+            {Array.isArray(exchangeRateData) && exchangeRateData.length > 0 && (() => {
+              const last = exchangeRateData[exchangeRateData.length - 1];
+              return (
+                <p className="text-xs text-gray-400 mt-0.5">
+                  Último: <span className="font-semibold text-green-700">S/ {last.venta?.toFixed(3)}</span> venta · <span className="font-semibold text-blue-700">S/ {last.compra?.toFixed(3)}</span> compra
+                  <span className="ml-2 text-gray-300">({last.date})</span>
+                </p>
+              );
+            })()}
+          </div>
+          <div className="flex gap-1">
+            {[{ label: '7 días', value: 7 }, { label: '15 días', value: 15 }, { label: '30 días', value: 30 }].map(opt => (
+              <button
+                key={opt.value}
+                onClick={() => setExchangeDays(opt.value)}
+                className={`min-h-10 px-3 rounded-lg text-xs font-medium border transition-colors ${exchangeDays === opt.value ? 'bg-green-600 text-white border-green-600' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {exchangeQuery.isLoading ? (
+          <div className="h-[220px] flex items-center justify-center text-gray-400 text-sm">Cargando tipo de cambio...</div>
+        ) : exchangeQuery.isError ? (
+          <div className="h-[220px] flex items-center justify-center text-center text-gray-400 text-sm"><QueryMessage query={exchangeQuery} /></div>
+        ) : !Array.isArray(exchangeRateData) || exchangeRateData.length === 0 ? (
+          <div className="h-[220px] flex items-center justify-center text-gray-400 text-sm">Sin datos disponibles</div>
+        ) : (
+          <ResponsiveContainer width="100%" height={220}>
+            <LineChart data={exchangeRateData} margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+              <XAxis
+                dataKey="date"
+                tick={{ fontSize: 11 }}
+                tickFormatter={(v) => {
+                  const [, m, d] = v.split('-');
+                  return `${d}/${m}`;
+                }}
+                interval={exchangeRateData.length > 20 ? 3 : exchangeRateData.length > 10 ? 1 : 0}
+              />
+              <YAxis
+                tick={{ fontSize: 11 }}
+                domain={['auto', 'auto']}
+                tickFormatter={(v) => `S/${v.toFixed(3)}`}
+                width={70}
+              />
+              <Tooltip
+                formatter={(value: any, name) => [`S/ ${Number(value).toFixed(3)}`, name === 'venta' ? 'Venta' : 'Compra']}
+                labelFormatter={(label) => {
+                  const [y, m, d] = label.split('-');
+                  return `${d}/${m}/${y}`;
+                }}
+              />
+              <Legend formatter={(v) => v === 'venta' ? 'Venta' : 'Compra'} />
+              <Line type="monotone" dataKey="venta" stroke="#16a34a" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+              <Line type="monotone" dataKey="compra" stroke="#3b82f6" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+            </LineChart>
+          </ResponsiveContainer>
+        )}
+      </div>
+  );
+
   return (
     <div className="space-y-6">
       {/* Greeting */}
@@ -519,6 +592,9 @@ export function DashboardPage() {
           )}
         </div>
       </div>
+
+      {/* Tipo de cambio: justo debajo de la situación financiera, que muestra saldos en dólares */}
+      {exchangeCard}
 
       {/* Ventas chart */}
       <div className="bg-white rounded-xl shadow-card p-5">
@@ -910,76 +986,8 @@ export function DashboardPage() {
 
       </>)}
 
-      {/* Tipo de Cambio USD/PEN (referencia, al final) */}
-      <div className="bg-white rounded-xl shadow-card p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-          <div>
-            <h2 className="text-lg font-semibold text-gray-800 flex items-center gap-2">
-              <DollarSign size={20} className="text-green-600" />
-              Tipo de Cambio USD / PEN
-            </h2>
-            {Array.isArray(exchangeRateData) && exchangeRateData.length > 0 && (() => {
-              const last = exchangeRateData[exchangeRateData.length - 1];
-              return (
-                <p className="text-xs text-gray-400 mt-0.5">
-                  Último: <span className="font-semibold text-green-700">S/ {last.venta?.toFixed(3)}</span> venta · <span className="font-semibold text-blue-700">S/ {last.compra?.toFixed(3)}</span> compra
-                  <span className="ml-2 text-gray-300">({last.date})</span>
-                </p>
-              );
-            })()}
-          </div>
-          <div className="flex gap-1">
-            {[{ label: '7 días', value: 7 }, { label: '15 días', value: 15 }, { label: '30 días', value: 30 }].map(opt => (
-              <button
-                key={opt.value}
-                onClick={() => setExchangeDays(opt.value)}
-                className={`min-h-10 px-3 rounded-lg text-xs font-medium border transition-colors ${exchangeDays === opt.value ? 'bg-green-600 text-white border-green-600' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {exchangeQuery.isLoading ? (
-          <div className="h-[220px] flex items-center justify-center text-gray-400 text-sm">Cargando tipo de cambio...</div>
-        ) : exchangeQuery.isError ? (
-          <div className="h-[220px] flex items-center justify-center text-center text-gray-400 text-sm"><QueryMessage query={exchangeQuery} /></div>
-        ) : !Array.isArray(exchangeRateData) || exchangeRateData.length === 0 ? (
-          <div className="h-[220px] flex items-center justify-center text-gray-400 text-sm">Sin datos disponibles</div>
-        ) : (
-          <ResponsiveContainer width="100%" height={220}>
-            <LineChart data={exchangeRateData} margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-              <XAxis
-                dataKey="date"
-                tick={{ fontSize: 11 }}
-                tickFormatter={(v) => {
-                  const [, m, d] = v.split('-');
-                  return `${d}/${m}`;
-                }}
-                interval={exchangeRateData.length > 20 ? 3 : exchangeRateData.length > 10 ? 1 : 0}
-              />
-              <YAxis
-                tick={{ fontSize: 11 }}
-                domain={['auto', 'auto']}
-                tickFormatter={(v) => `S/${v.toFixed(3)}`}
-                width={70}
-              />
-              <Tooltip
-                formatter={(value: any, name) => [`S/ ${Number(value).toFixed(3)}`, name === 'venta' ? 'Venta' : 'Compra']}
-                labelFormatter={(label) => {
-                  const [y, m, d] = label.split('-');
-                  return `${d}/${m}/${y}`;
-                }}
-              />
-              <Legend formatter={(v) => v === 'venta' ? 'Venta' : 'Compra'} />
-              <Line type="monotone" dataKey="venta" stroke="#16a34a" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
-              <Line type="monotone" dataKey="compra" stroke="#3b82f6" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
-            </LineChart>
-          </ResponsiveContainer>
-        )}
-      </div>
+      {/* Vendedores no ven la situación financiera: el tipo de cambio va tras los accesos rápidos */}
+      {isVendedor && exchangeCard}
 
     </div>
   );
