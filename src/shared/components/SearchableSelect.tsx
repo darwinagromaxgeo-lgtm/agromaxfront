@@ -10,9 +10,11 @@ interface SearchableSelectProps {
   required?: boolean;
   className?: string;
   minChars?: number;
+  /** Accessible name when the visible label is not a <label> for this input. */
+  ariaLabel?: string;
 }
 
-export function SearchableSelect({ options, value, onChange, placeholder = 'Buscar...', required, className = '', minChars = 2 }: SearchableSelectProps) {
+export function SearchableSelect({ options, value, onChange, placeholder = 'Buscar...', required, className = '', minChars = 2, ariaLabel }: SearchableSelectProps) {
   const [search, setSearch] = useState('');
   const [isOpen, setIsOpen] = useState(false);
   const [dropdownPos, setDropdownPos] = useState({ top: 0, left: 0, width: 0 });
@@ -117,6 +119,7 @@ export function SearchableSelect({ options, value, onChange, placeholder = 'Busc
           onFocus={handleFocus}
           onKeyDown={(e) => { if (e.key === 'Escape' && isOpen) { e.preventDefault(); e.stopPropagation(); setIsOpen(false); } }}
           placeholder={placeholder}
+          aria-label={ariaLabel}
           className={`w-full px-2 py-1.5 border rounded text-sm bg-white pr-7 ${className}`}
           required={required}
           autoComplete="off"

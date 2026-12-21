@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useUnsavedChanges } from '../../../shared/hooks/useUnsavedChanges';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useCreatePurchase } from '../hooks/usePurchases';
@@ -9,11 +9,14 @@ import { useCategories } from '../../categories/hooks/useCategories';
 import { useRucLookup, useTipoCambio } from '../../../shared/hooks/useLookup';
 import { useSupplierByRuc, useCreateSupplier } from '../../suppliers/hooks/useSuppliers';
 import { useCashRegisterToday } from '../../cash-register/hooks/useCashRegister';
+import { useConvertPurchaseOrder, usePurchaseOrder } from '../../purchase-orders/hooks/usePurchaseOrders';
+import { orderConversionError, purchasePrefillFromOrder } from '../../purchase-orders/utils/orderToPurchase';
+import { addDaysToDate, toDateInput } from '../../purchase-orders/utils/purchaseOrderLabels';
 import { Modal } from '../../../shared/components/Modal';
 import { SearchableSelect } from '../../../shared/components/SearchableSelect';
 import {
   ArrowLeft, ShoppingCart, Trash2, Search, Loader2, DollarSign, PackagePlus,
-  FileText, CopyIcon, Dices, Wand2, Building2, Users, CreditCard, Package, Gift,
+  FileText, CopyIcon, Dices, Wand2, Building2, Users, CreditCard, Package, Gift, ClipboardCheck, AlertTriangle,
 } from 'lucide-react';
 import type { Company, Product, Category } from '../../../shared/types';
 import toast from 'react-hot-toast';
@@ -111,6 +114,14 @@ export function NewPurchasePage() {
 
   const [searchParams] = useSearchParams();
   const isHistorical = searchParams.get('historical') === 'true';
+  // ?fromOrder=<id>: the purchase is the conversion of an approved purchase order.
+  const fromOrderId = searchParams.get('fromOrder') || '';
+  const { data: sourceOrder, isLoading: sourceOrderLoading, isError: sourceOrderError } = usePurchaseOrder(fromOrderId || null);
+  const convertOrder = useConvertPurchaseOrder();
+  const conversionError = !fromOrderId ? null : sourceOrderError ? 'No se pudo cargar la orden de compra.' : sourceOrder ? orderConversionError(sourceOrder) : null;
+  const convertibleOrder = fromOrderId && sourceOrder && !conversionError ? sourceOrder : null;
+  const prefilledOrderId = useRef('');
+  const orderRateApplied = useRef(false);
 
   const { data: companies } = useCompanies();
   const { data: productsData } = useProducts({ limit: 9999 });
@@ -175,10 +186,44 @@ export function NewPurchasePage() {
   // Obtener tipo de cambio al cargar la página con la fecha de hoy
   useEffect(() => {
     tipoCambioMutation.mutate(today, {
-      onSuccess: (data) => { setExchangeRate(data.venta); setExchangeRateDate(data.fecha); },
+      onSuccess: (data) => { if (orderRateApplied.current) return; setExchangeRate(data.venta); setExchangeRateDate(data.fecha); },
       onError: () => {},
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Prefill once from the approved order: company, supplier, currency/T.C., items, total and payment terms.
+  // Items carry the order's unit price WITHOUT IGV; recalcItem derives the price with IGV and the acquisition cost.
+  useEffect(() => {
+    if (!convertibleOrder || prefilledOrderId.current === convertibleOrder.id) return;
+    prefilledOrderId.current = convertibleOrder.id;
+    const prefill = purchasePrefillFromOrder(convertibleOrder);
+    const isUsd = prefill.currency === 'USD';
+    if (isUsd && prefill.exchangeRate) {
+      orderRateApplied.current = true;
+      setExchangeRate(prefill.exchangeRate);
+      setExchangeRateDate(toDateInput(convertibleOrder.issueDate));
+    }
+    const rate = (isUsd ? prefill.exchangeRate : exchangeRate) ?? 1;
+    setCurrency(prefill.currency);
+    setSupplierLocked(!!prefill.supplierId);
+    setForm(prev => ({
+      ...prev,
+      companyId: prefill.companyId, supplier: prefill.supplier, supplierId: prefill.supplierId, supplierRuc: prefill.supplierRuc,
+      paymentType: prefill.paymentType, paymentScheduleType: 'SINGLE_DATE', installments: [],
+      dueDate: prefill.creditDays ? addDaysToDate(prev.issueDate, prefill.creditDays) : '',
+      totalCostPen: isUsd ? null : prefill.total,
+      totalCostUsd: isUsd ? prefill.total : null,
+      items: prefill.items.map(item => recalcItem({ ...emptyItem(), productId: item.productId, quantity: item.quantity, taxType: item.taxType, unitPriceSinIgv: item.unitPriceSinIgv }, rate, isUsd)),
+    }));
+  }, [convertibleOrder]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // When converting a credit order, the due date follows the invoice issue date + the order's credit days.
+  useEffect(() => {
+    const days = convertibleOrder && convertibleOrder.paymentForm !== 'CONTADO' ? convertibleOrder.creditDays : undefined;
+    if (!days || prefilledOrderId.current !== convertibleOrder?.id) return;
+    setForm(prev => prev.paymentType === 'CREDITO' && prev.paymentScheduleType === 'SINGLE_DATE' && prev.issueDate
+      ? { ...prev, dueDate: addDaysToDate(prev.issueDate, days) } : prev);
+  }, [form.issueDate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const companyList = Array.isArray(companies) ? companies : [];
   const products = productsData?.data || [];
@@ -378,6 +423,10 @@ export function NewPurchasePage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (fromOrderId && !convertibleOrder) {
+      toast.error(conversionError || 'La orden de compra todavía se está cargando');
+      return;
+    }
     if (!hasValidTotal) {
       toast.error(currency === 'USD' ? 'Ingrese el monto en USD y verifique el tipo de cambio' : 'Ingrese el monto en soles');
       return;
@@ -496,6 +545,15 @@ export function NewPurchasePage() {
   const handleConfirmSubmit = async () => {
     if (!pendingPayload) return;
     try {
+      if (fromOrderId) {
+        if (!convertibleOrder) { toast.error(conversionError || 'La orden de compra todavía se está cargando'); return; }
+        // Same body as POST /purchases; the API registers the purchase and marks the order as converted.
+        const purchase = await convertOrder.mutateAsync({ id: convertibleOrder.id, data: pendingPayload });
+        setSubmitted(true);
+        setShowConfirm(false);
+        navigate(purchase?.id ? `/purchases/${purchase.id}` : '/purchases');
+        return;
+      }
       await createPurchase.mutateAsync(pendingPayload);
       setSubmitted(true);
       setShowConfirm(false);
@@ -530,6 +588,34 @@ export function NewPurchasePage() {
         </div>
       )}
 
+      {fromOrderId && (conversionError ? (
+        <div role="alert" className="mb-4 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3">
+          <AlertTriangle size={18} className="mt-0.5 flex-shrink-0 text-red-500" aria-hidden="true" />
+          <div className="text-sm text-red-800">
+            <p className="font-semibold">No se puede convertir la orden de compra</p>
+            <p className="mt-0.5">{conversionError}</p>
+            <div className="mt-2 flex flex-wrap gap-3 text-xs font-semibold">
+              <Link to={sourceOrder ? `/purchase-orders?view=${sourceOrder.id}` : '/purchase-orders'} className="text-red-700 underline">Ver la orden</Link>
+              <Link to="/purchases/new" className="text-red-700 underline">Registrar una compra sin orden</Link>
+            </div>
+          </div>
+        </div>
+      ) : sourceOrderLoading ? (
+        <div role="status" className="mb-4 flex items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-600">
+          <Loader2 size={16} className="animate-spin" aria-hidden="true" /> Cargando la orden de compra...
+        </div>
+      ) : convertibleOrder && (
+        <div role="status" className="mb-4 flex items-start gap-3 rounded-xl border border-primary-200 bg-primary-50 px-4 py-3">
+          <ClipboardCheck size={18} className="mt-0.5 flex-shrink-0 text-primary-600" aria-hidden="true" />
+          <div className="text-sm text-primary-900">
+            <p className="font-semibold">
+              Convirtiendo la orden <Link to={`/purchase-orders?view=${convertibleOrder.id}`} className="font-mono underline">{convertibleOrder.orderNumber}</Link>
+            </p>
+            <p className="mt-0.5 text-xs text-primary-800">Completa la serie y el número de la factura del proveedor, revisa el total, los precios de venta y los lotes. El stock ingresa cuando registres la recepción en el detalle de la compra.</p>
+          </div>
+        </div>
+      ))}
+
       <form onSubmit={handleSubmit} className="space-y-5">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* Empresa y proveedor */}
@@ -537,7 +623,7 @@ export function NewPurchasePage() {
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">Empresa</label>
-                <select value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-primary-100 focus:border-primary-400" required>
+                <select value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })} disabled={!!convertibleOrder} title={convertibleOrder ? 'La compra es de la misma empresa que la orden' : undefined} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-primary-100 focus:border-primary-400 disabled:bg-gray-50" required>
                   <option value="">Seleccionar...</option>
                   {companyList.map((c: Company) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
@@ -888,7 +974,7 @@ export function NewPurchasePage() {
                     </div>
                     <div className="col-span-4 sm:col-span-2">
                       <label className="block text-xs text-gray-500 mb-1">Cantidad</label>
-                      <input type="number" min="0.01" step="0.01" value={item.quantity || ''} onChange={(e) => updateItem(idx, 'quantity', parseFloat(e.target.value) || 0)} className="w-full px-2 py-1.5 border rounded text-sm" required />
+                      <input type="number" min="0.01" step="0.001" value={item.quantity || ''} onChange={(e) => updateItem(idx, 'quantity', parseFloat(e.target.value) || 0)} className="w-full px-2 py-1.5 border rounded text-sm" required />
                     </div>
                     <div className="col-span-8 sm:col-span-3">
                       <label className="block text-xs text-gray-500 mb-1 flex items-center justify-between">
@@ -949,7 +1035,7 @@ export function NewPurchasePage() {
                                 <span className={`absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold ${currency === 'USD' ? 'text-blue-600' : 'text-gray-500'}`}>
                                   {currency === 'USD' ? '$' : 'S/'}
                                 </span>
-                                <input type="number" min="0" step="0.01" value={item.unitPriceSinIgv || ''} onChange={(e) => updateItem(idx, 'unitPriceSinIgv', parseFloat(e.target.value) || 0)} className={`w-full pl-8 pr-3 py-2 border rounded-lg text-sm bg-white focus:ring-2 ${currency === 'USD' ? 'border-blue-200 focus:ring-blue-100 focus:border-blue-400' : 'border-gray-200 focus:ring-gray-100 focus:border-gray-400'}`} placeholder="0.00" />
+                                <input type="number" min="0" step="0.0001" value={item.unitPriceSinIgv || ''} onChange={(e) => updateItem(idx, 'unitPriceSinIgv', parseFloat(e.target.value) || 0)} className={`w-full pl-8 pr-3 py-2 border rounded-lg text-sm bg-white focus:ring-2 ${currency === 'USD' ? 'border-blue-200 focus:ring-blue-100 focus:border-blue-400' : 'border-gray-200 focus:ring-gray-100 focus:border-gray-400'}`} placeholder="0.00" />
                               </div>
                             </div>
                             <div>
@@ -1200,8 +1286,8 @@ export function NewPurchasePage() {
             </div>
             <div className="flex gap-2 ml-auto">
               <Link to="/purchases" className="px-4 py-2.5 text-sm text-gray-600 hover:text-gray-800 font-medium">Cancelar</Link>
-              <button type="submit" disabled={!hasValidTotal || createPurchase.isPending} className="px-6 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium disabled:opacity-50 disabled:cursor-not-allowed text-sm">
-                {createPurchase.isPending ? 'Registrando...' : isHistorical ? 'Registrar Factura Histórica' : 'Registrar Compra'}
+              <button type="submit" disabled={!hasValidTotal || createPurchase.isPending || convertOrder.isPending} className="px-6 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium disabled:opacity-50 disabled:cursor-not-allowed text-sm">
+                {createPurchase.isPending || convertOrder.isPending ? 'Registrando...' : isHistorical ? 'Registrar Factura Histórica' : 'Registrar Compra'}
               </button>
             </div>
           </div>
@@ -1242,6 +1328,7 @@ export function NewPurchasePage() {
       <Modal isOpen={showConfirm} onClose={() => setShowConfirm(false)} title="Confirmar registro de compra">
         <div className="space-y-4">
           <div className="text-sm text-gray-700 space-y-2">
+            {convertibleOrder && <p>La compra quedará vinculada a la orden <span className="font-semibold text-gray-900">{convertibleOrder.orderNumber}</span>, que pasará a «Convertida».</p>}
             <p>
               Se registrarán <span className="font-semibold text-gray-900">{pendingPayload?.items?.length ?? 0} producto(s)</span> en esta compra.
               {(pendingPayload?.bonificationItems?.length ?? 0) > 0 && (
@@ -1281,10 +1368,10 @@ export function NewPurchasePage() {
             <button
               type="button"
               onClick={handleConfirmSubmit}
-              disabled={createPurchase.isPending}
+              disabled={createPurchase.isPending || convertOrder.isPending}
               className="flex-1 py-2.5 bg-primary-600 text-white rounded-xl text-sm font-semibold hover:bg-primary-700 disabled:opacity-50"
             >
-              {createPurchase.isPending ? 'Registrando...' : 'Confirmar'}
+              {createPurchase.isPending || convertOrder.isPending ? 'Registrando...' : 'Confirmar'}
             </button>
           </div>
         </div>

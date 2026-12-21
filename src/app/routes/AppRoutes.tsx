@@ -13,6 +13,8 @@ const PurchasesPage = lazy(() => import('../../modules/purchases/pages/Purchases
 const NewPurchasePage = lazy(() => import('../../modules/purchases/pages/NewPurchasePage').then(m => ({ default: m.NewPurchasePage })));
 const PurchaseDetailPage = lazy(() => import('../../modules/purchases/pages/PurchaseDetailPage').then(m => ({ default: m.PurchaseDetailPage })));
 const PurchaseEditPage = lazy(() => import('../../modules/purchases/pages/PurchaseEditPage').then(m => ({ default: m.PurchaseEditPage })));
+const PurchaseOrdersPage = lazy(() => import('../../modules/purchase-orders/pages/PurchaseOrdersPage').then(m => ({ default: m.PurchaseOrdersPage })));
+const PurchaseOrderFormPage = lazy(() => import('../../modules/purchase-orders/pages/PurchaseOrderFormPage').then(m => ({ default: m.PurchaseOrderFormPage })));
 const DespatchGuidesPage = lazy(() => import('../../modules/despatch-guides/pages/DespatchGuidesPage').then(m => ({ default: m.DespatchGuidesPage })));
 const NewDespatchGuidePage = lazy(() => import('../../modules/despatch-guides/pages/NewDespatchGuidePage').then(m => ({ default: m.NewDespatchGuidePage })));
 const SalesPage = lazy(() => import('../../modules/sales/pages/SalesPage').then(m => ({ default: m.SalesPage })));
@@ -63,6 +65,9 @@ export function AppRoutes() {
         <Route path="purchases/new" element={<Suspense fallback={<Loading />}><NewPurchasePage /></Suspense>} />
         <Route path="purchases/:id" element={<Suspense fallback={<Loading />}><PurchaseDetailPage /></Suspense>} />
         <Route path="purchases/:id/edit" element={<Suspense fallback={<Loading />}><PurchaseEditPage /></Suspense>} />
+        <Route path="purchase-orders" element={<Suspense fallback={<Loading />}><PurchaseOrdersPage /></Suspense>} />
+        <Route path="purchase-orders/new" element={<ProtectedRoute roles={['ADMIN']}><Suspense fallback={<Loading />}><PurchaseOrderFormPage /></Suspense></ProtectedRoute>} />
+        <Route path="purchase-orders/:id/edit" element={<ProtectedRoute roles={['ADMIN']}><Suspense fallback={<Loading />}><PurchaseOrderFormPage /></Suspense></ProtectedRoute>} />
         <Route path="purchases/:id/despatch-guide" element={<ProtectedRoute roles={['ADMIN']}><Suspense fallback={<Loading />}><NewDespatchGuidePage /></Suspense></ProtectedRoute>} />
         <Route path="despatch-guides" element={<ProtectedRoute roles={['ADMIN']}><Suspense fallback={<Loading />}><DespatchGuidesPage /></Suspense></ProtectedRoute>} />
         <Route path="pos" element={<Suspense fallback={<Loading />}><POSPage /></Suspense>} />

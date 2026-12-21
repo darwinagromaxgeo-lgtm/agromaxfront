@@ -6,7 +6,7 @@ import { usePriceFloorAlerts } from '../../modules/products/hooks/useProducts';
 import {
   Package, ShoppingCart, TrendingUp, TrendingDown, Users, Building2, Layers, ArrowLeftRight,
   LogOut, X, Wallet, CreditCard, BarChart3, FolderTree, Shield,
-  ClipboardList, FileText, Bell, AlertTriangle, Clock, ScanLine, Ruler, ScrollText, Receipt, LayoutGrid,
+  ClipboardList, ClipboardCheck, FileText, Bell, AlertTriangle, Clock, ScanLine, Ruler, ScrollText, Receipt, LayoutGrid,
   PackageSearch, Landmark, Truck, GitBranch, ChevronLeft, ChevronRight, Settings, ChevronDown,
 } from 'lucide-react';
 import type { AccountPayable } from '../types';
@@ -60,6 +60,7 @@ const navSections: NavSection[] = [
       { path: '/quotes', label: 'Cotizaciones', icon: ScrollText },
       { path: '/products', label: 'Productos', icon: Package },
       { path: '/purchases', label: 'Compras', icon: TrendingUp },
+      { path: '/purchase-orders', label: 'Órdenes de compra', icon: ClipboardCheck },
       { path: '/despatch-guides', label: 'Guías de remisión', icon: Truck, roles: ['ADMIN'] },
       { path: '/sales', label: 'Ventas', icon: ShoppingCart },
       { path: '/clients', label: 'Clientes', icon: Users },

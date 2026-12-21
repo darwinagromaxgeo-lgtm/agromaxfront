@@ -17,17 +17,17 @@ const text=node=>typeof node==='string'||typeof node==='number'?String(node):(no
 const id='000000000000000000000001';
 
 test('accounting navigation includes consultation and excludes creation, editing, POS and administration',()=>{
- for(const route of ['/','/dashboard','/sales','/purchases','/purchases/'+id,'/billing','/cash-register','/cash-register/history','/credits','/credits/client/'+id,'/accounts-payable','/agreements/'+id,'/invoices','/clients','/stock','/kardex','/kardex/product/'+id]) assert.equal(policy.canAccessView('CONTABILIDAD',route),true,route);
- for(const route of ['/pos','/quotes','/products','/purchases/new','/purchases/'+id+'/edit','/stock-requests','/companies','/categories','/units','/price-tiers','/users','/branches','/admin','/billing/new']) assert.equal(policy.canAccessView('CONTABILIDAD',route),false,route);
+ for(const route of ['/','/dashboard','/sales','/purchases','/purchases/'+id,'/purchase-orders','/billing','/cash-register','/cash-register/history','/credits','/credits/client/'+id,'/accounts-payable','/agreements/'+id,'/invoices','/clients','/stock','/kardex','/kardex/product/'+id]) assert.equal(policy.canAccessView('CONTABILIDAD',route),true,route);
+ for(const route of ['/pos','/quotes','/products','/purchases/new','/purchases/'+id+'/edit','/purchase-orders/new','/purchase-orders/'+id+'/edit','/stock-requests','/companies','/categories','/units','/price-tiers','/users','/branches','/admin','/billing/new']) assert.equal(policy.canAccessView('CONTABILIDAD',route),false,route);
  assert.equal(policy.roleHome('CONTABILIDAD'),'/dashboard');
  assert.equal(policy.accessRole({role:'CONTABILIDAD',branchAssignments:[{branchId:id,role:'ADMIN'}]},id),'CONTABILIDAD','A branch assignment cannot make a read-only account writable');
  assert.equal(policy.accessRole({role:'ALMACENERO',branchAssignments:[{branchId:id,role:'CONTABILIDAD'}]},id),'CONTABILIDAD');
 });
 
-async function mount(t,relative,role='CONTABILIDAD',initialRoute='/',receipt=null,cashRegister=null,credits=[]){
+async function mount(t,relative,role='CONTABILIDAD',initialRoute='/',receipt=null,cashRegister=null,credits=[],extra={}){
  const reads=[],writes=[],downloads=[];const auth={user:{role,branchAssignments:[{branchId:id,role}]},selectedBranch:{id,name:'Sausal',companyIds:[id],defaultCompanyId:id}};
  const wrap=data=>({data:{data}});
- const api={get:async route=>{reads.push(route);if(route==='/clients'&&credits.length)return wrap({data:[{id,name:'Cliente con crédito',isActive:true}],total:1});if(route==='/clients/'+id&&credits.length)return wrap({id,name:'Cliente con crédito',isActive:true});if(route==='/credits'||route==='/credits/client/'+id)return wrap({data:credits,total:credits.length});if(route==='/credits/'+id)return wrap(credits.find(credit=>credit.id===id));if(route==='/companies')return wrap([{id,name:'Empresa de prueba',ruc:'20600000001',isActive:true}]);if(['/categories','/units','/price-tiers','/payment-methods','/payment-agreements','/product-lots','/product-lots/expiring'].includes(route)||route.startsWith('/stock/alerts/'))return wrap([]);if(route==='/cash-registers/today')return wrap(cashRegister);if(route==='/cash-registers')return wrap({data:cashRegister?[cashRegister]:[],total:cashRegister?1:0});if(route==='/cash-registers/'+id)return wrap(cashRegister);if(receipt && route==='/billing/documents')return wrap({data:[receipt],total:1});if(receipt && route==='/billing/documents/'+receipt.id)return wrap(receipt);if(route==='/billing/status')return wrap({ready:true,environment:'beta',supportedDocumentTypes:['FACTURA','BOLETA'],creditNotes:{ready:true}});if(route==='/accounts-payable/alerts')return wrap({overdue:[],upcoming:[]});return wrap({data:[],total:0});}};
+ const api={get:async route=>{reads.push(route);if(Object.hasOwn(extra,route))return wrap(extra[route]);if(route==='/clients'&&credits.length)return wrap({data:[{id,name:'Cliente con crédito',isActive:true}],total:1});if(route==='/clients/'+id&&credits.length)return wrap({id,name:'Cliente con crédito',isActive:true});if(route==='/credits'||route==='/credits/client/'+id)return wrap({data:credits,total:credits.length});if(route==='/credits/'+id)return wrap(credits.find(credit=>credit.id===id));if(route==='/companies')return wrap([{id,name:'Empresa de prueba',ruc:'20600000001',isActive:true}]);if(['/categories','/units','/price-tiers','/payment-methods','/payment-agreements','/product-lots','/product-lots/expiring'].includes(route)||route.startsWith('/stock/alerts/'))return wrap([]);if(route==='/cash-registers/today')return wrap(cashRegister);if(route==='/cash-registers')return wrap({data:cashRegister?[cashRegister]:[],total:cashRegister?1:0});if(route==='/cash-registers/'+id)return wrap(cashRegister);if(receipt && route==='/billing/documents')return wrap({data:[receipt],total:1});if(receipt && route==='/billing/documents/'+receipt.id)return wrap(receipt);if(route==='/billing/status')return wrap({ready:true,environment:'beta',supportedDocumentTypes:['FACTURA','BOLETA'],creditNotes:{ready:true}});if(route==='/accounts-payable/alerts')return wrap({overdue:[],upcoming:[]});return wrap({data:[],total:0});}};
  for(const method of ['post','put','patch','delete'])api[method]=async(...args)=>{writes.push([method,...args]);throw Error('Unexpected mutation');};
  const cache=new Map();
  const load=filename=>{
@@ -62,6 +62,7 @@ for(const [page,forbidden] of [
  ['stock/pages/StockPage',/Importar|Conteo|Transferir|Movimiento|Ajustar/i],
  ['clients/pages/ClientsPage',/Nuevo Cliente|Editar/i],
  ['purchases/pages/PurchasesPage',/Nueva Compra|Factura Antigua|Agregar guía/i],
+ ['purchase-orders/pages/PurchaseOrdersPage',/Nueva orden|Editar|Aprobar|Anular|Convertir/i],
  ['cash-register/pages/CashRegisterPage',/Abrir Caja|Ingreso|Egreso|Ajuste|Cerrar Caja/i],
  ['credits/pages/CreditsPage',/Registrar abono|Editar|Eliminar/i],
  ['accounts-payable/pages/AccountsPayablePage',/Nuevo Acuerdo|Crear el primero|Registrar pago/i],
@@ -178,4 +179,34 @@ test('administrators retain credit collection and editing actions',async t=>{
  await act(async()=>h.tree.root.findByProps({role:'button',tabIndex:0}).props.onClick());await h.settle();
  const buttons=h.tree.root.findAllByType('button');assert.ok(buttons.some(button=>button.props.title==='Editar crédito'));assert.ok(buttons.some(button=>button.props.title==='Anular crédito y sus ventas'));
  assert.equal(h.writes.length,0);
+});
+
+const purchaseOrder=(overrides={})=>({id,branchId:id,series:'OC',number:1,orderNumber:'OC-000001',companyId:id,supplier:'Proveedor de prueba',supplierRuc:'20123456789',issueDate:'2026-12-01T00:00:00.000Z',currency:'PEN',priceIncludesIgv:true,paymentForm:'CONTADO',items:[{productId:id,productName:'Abono foliar',unit:'litro',taxType:'GRAVADO',quantity:2,unitPriceSinIgv:8.4746,unitPriceConIgv:10,subtotal:16.95,igv:3.05,total:20}],subtotal:16.95,igv:3.05,total:20,status:'PENDING',createdByName:'Administrador',createdAt:'2026-12-01T15:00:00.000Z',...overrides});
+const orderRoutes=orders=>({'/purchase-orders':{data:orders,total:orders.length},['/purchase-orders/'+id]:orders[0]});
+const labels=h=>[...h.tree.root.findAllByType('button'),...h.tree.root.findAllByType('a')].map(node=>[text(node),node.props['aria-label']||'',node.props.title||''].join(' '));
+
+test('accounting reads purchase orders, their detail and PDF without write actions',async t=>{
+ const orders=[purchaseOrder(),purchaseOrder({id:'000000000000000000000002',orderNumber:'OC-000002',status:'APPROVED',approvedByName:'Gerente',approvedAt:'2026-12-02T15:00:00.000Z'}),purchaseOrder({id:'000000000000000000000003',orderNumber:'OC-000003',status:'CONVERTED',convertedPurchaseId:'000000000000000000000009',convertedAt:'2026-12-03T15:00:00.000Z'})];
+ const h=await mount(t,'modules/purchase-orders/pages/PurchaseOrdersPage','CONTABILIDAD','/purchase-orders?view='+id,null,null,[],orderRoutes(orders));
+ assert.ok(h.reads.includes('/purchase-orders'));assert.ok(h.reads.includes('/purchase-orders/'+id),'The detail opens from the URL');
+ const content=text(h.tree.root);for(const fragment of ['OC-000001','OC-000002','Proveedor de prueba','S/ 20.00','Historial','Administrador'])assert.ok(content.includes(fragment),fragment);
+ for(const label of labels(h))assert.doesNotMatch(label,/Nueva orden|Editar|Aprobar|Anular|Convertir/i);
+ assert.ok(labels(h).some(label=>/Descargar PDF de OC-000001/.test(label)));
+ assert.ok(h.tree.root.findAllByType('a').some(link=>link.props.href==='/purchases/000000000000000000000009'),'A converted order links to its purchase');
+ assert.equal(h.writes.length,0);
+});
+
+test('administrators get the purchase order actions that match each status',async t=>{
+ const orders=[purchaseOrder(),purchaseOrder({id:'000000000000000000000002',orderNumber:'OC-000002',status:'APPROVED'}),purchaseOrder({id:'000000000000000000000004',orderNumber:'OC-000004',status:'CANCELLED',cancelReason:'Sin stock'})];
+ const h=await mount(t,'modules/purchase-orders/pages/PurchaseOrdersPage','ADMIN','/purchase-orders',null,null,[],orderRoutes(orders));
+ const all=labels(h);
+ assert.ok(all.some(label=>label.includes('Nueva orden')));
+ assert.ok(all.some(label=>label.includes('Aprobar OC-000001')));assert.equal(all.some(label=>label.includes('Aprobar OC-000002')),false,'An approved order is not approved again');
+ assert.ok(all.some(label=>label.includes('Convertir OC-000002 en compra')));assert.equal(all.some(label=>label.includes('Convertir OC-000001')),false,'Only approved orders convert');
+ assert.ok(h.tree.root.findAllByType('a').some(link=>link.props.href==='/purchases/new?fromOrder=000000000000000000000002'));
+ for(const action of ['Editar','Anular'])assert.equal(all.some(label=>label.includes(action+' OC-000004')),false,action+' is closed for a cancelled order');
+ const cancel=h.tree.root.findAllByType('button').find(button=>button.props['aria-label']==='Anular OC-000001');assert.ok(cancel);
+ await act(async()=>cancel.props.onClick({stopPropagation(){}}));
+ const reason=h.tree.root.findByProps({id:'purchase-order-cancel-reason'});assert.equal(reason.props.value,'');
+ assert.ok(text(h.tree.root).includes('Motivo de la anulación'));assert.equal(h.writes.length,0,'Opening the dialog changes nothing');
 });

@@ -236,6 +236,13 @@ export function PurchaseDetailPage() {
                 {remisionGuia.fecha && <span className="block text-xs text-gray-500 mt-0.5">{new Date(remisionGuia.fecha).toLocaleDateString('es-PE', { timeZone: 'UTC' })}</span>}
               </InfoCell>
             )}
+            {purchase.purchaseOrderId && (
+              <InfoCell label="Orden de compra">
+                <Link to={`/purchase-orders?view=${purchase.purchaseOrderId}`} className="font-mono font-semibold text-primary-700 hover:underline">
+                  {purchase.purchaseOrderNumber || 'Ver orden'}
+                </Link>
+              </InfoCell>
+            )}
             {(purchase as any).isHistorical && (
               <InfoCell label="Tipo"><span className="text-indigo-700 font-semibold">Factura histórica</span></InfoCell>
             )}

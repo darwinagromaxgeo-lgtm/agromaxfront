@@ -3,6 +3,7 @@ const SELLER_VIEWS = ['/pos', '/sales', '/quotes', '/clients'];
 const ACCOUNTING_VIEWS = [
   /^\/(dashboard|sales|stock|clients|billing|invoices|accounts-payable)\/?$/,
   /^\/purchases(?:\/[a-f\d]{24})?\/?$/i,
+  /^\/purchase-orders\/?$/,
   /^\/cash-register(?:\/history)?\/?$/,
   /^\/credits(?:\/client\/[a-f\d]{24})?\/?$/i,
   /^\/kardex(?:\/product\/[a-f\d]{24})?\/?$/i,

@@ -81,8 +81,32 @@ export interface PurchaseItem { productId: string; productName?: string; quantit
 export interface PurchaseReceptionItem { productId: string; productName?: string; quantity: number; }
 export interface PurchaseReception { id?: string; date: string; receivedBy?: string; receivedByName?: string; notes?: string; items: PurchaseReceptionItem[]; }
 export interface RemisionGuia { serie: string; correlativo: string; fecha: string; }
-export interface Purchase { id: string; companyId: string; supplier: string; supplierId?: string; supplierRuc?: string; items: PurchaseItem[]; bonificationItems?: PurchaseItem[]; totalCost: number; totalCostUsd?: number; exchangeRate?: number; receptionStatus?: PurchaseReceptionStatus; receptions?: PurchaseReception[]; paymentType: 'CONTADO' | 'CREDITO' | 'PENDIENTE_ACUERDO'; paymentScheduleType?: 'SINGLE_DATE' | 'INSTALLMENTS' | 'PENDIENTE_ACUERDO'; dueDate?: string; date: string; createdAt: string; documentType?: PurchaseDocumentType; documentSeries?: string; documentNumber?: string; issueDate?: string; remisionGuia?: RemisionGuia; isHistorical?: boolean; }
+export interface Purchase { id: string; companyId: string; supplier: string; supplierId?: string; supplierRuc?: string; items: PurchaseItem[]; bonificationItems?: PurchaseItem[]; totalCost: number; totalCostUsd?: number; exchangeRate?: number; receptionStatus?: PurchaseReceptionStatus; receptions?: PurchaseReception[]; paymentType: 'CONTADO' | 'CREDITO' | 'PENDIENTE_ACUERDO'; paymentScheduleType?: 'SINGLE_DATE' | 'INSTALLMENTS' | 'PENDIENTE_ACUERDO'; dueDate?: string; date: string; createdAt: string; documentType?: PurchaseDocumentType; documentSeries?: string; documentNumber?: string; issueDate?: string; remisionGuia?: RemisionGuia; isHistorical?: boolean; purchaseOrderId?: string; purchaseOrderNumber?: string; }
 export interface ProductLot { id: string; productId: string; companyId: string; lotNumber: string; expirationDate?: string; initialQuantity: number; currentQuantity: number; purchaseId?: string; receivedAt: string; isActive: boolean; }
+
+export type PurchaseOrderStatus = 'PENDING' | 'APPROVED' | 'CANCELLED' | 'CONVERTED';
+export type PurchaseOrderPaymentForm = 'CONTADO' | 'CREDITO' | 'LETRA';
+export type PurchaseOrderTaxType = 'GRAVADO' | 'EXONERADO' | 'INAFECTO';
+/** Line of a purchase order. Amounts are computed by the server: base (subtotal) + IGV = total. */
+export interface PurchaseOrderItem { productId: string; productName: string; unit?: string; taxType: PurchaseOrderTaxType; quantity: number; unitPriceSinIgv: number; unitPriceConIgv: number; subtotal: number; igv: number; total: number; }
+export interface PurchaseOrder {
+  id: string; branchId: string; series: string; number: number; orderNumber: string; companyId: string;
+  supplierId?: string; supplier: string; supplierRuc?: string; supplierContact?: string; supplierPhone?: string; supplierEmail?: string;
+  issueDate: string; quotationValidUntil?: string; expectedDeliveryDate?: string; currency: 'PEN' | 'USD'; exchangeRate?: number; priceIncludesIgv: boolean;
+  deliveryPlace?: string; deliveryAddress?: string; transport?: string; transportRuc?: string; transportAddress?: string;
+  paymentForm: PurchaseOrderPaymentForm; creditDays?: number; requestedBy?: string; notes?: string;
+  items: PurchaseOrderItem[]; subtotal: number; igv: number; total: number; status: PurchaseOrderStatus;
+  approvedBy?: string; approvedByName?: string; approvedAt?: string; cancelledBy?: string; cancelledAt?: string; cancelReason?: string;
+  convertedPurchaseId?: string; convertedAt?: string; createdBy?: string; createdByName?: string; createdAt?: string; updatedAt?: string;
+}
+/** Body of POST/PUT /purchase-orders. `unitPrice` carries IGV when `priceIncludesIgv` is true. */
+export interface SavePurchaseOrder {
+  companyId: string; supplierId?: string; supplier: string; supplierRuc?: string; supplierContact?: string; supplierPhone?: string; supplierEmail?: string;
+  issueDate: string; quotationValidUntil?: string; expectedDeliveryDate?: string; currency?: 'PEN' | 'USD'; exchangeRate?: number; priceIncludesIgv?: boolean;
+  deliveryPlace?: string; deliveryAddress?: string; transport?: string; transportRuc?: string; transportAddress?: string;
+  paymentForm?: PurchaseOrderPaymentForm; creditDays?: number; requestedBy?: string; notes?: string;
+  items: { productId: string; quantity: number; unitPrice: number; taxType?: PurchaseOrderTaxType }[];
+}
 
 export type QuoteStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED' | 'CONVERTED';
 export interface QuoteItem { billingEnabled?: boolean; productId: string; productName?: string; unit?: string; taxType?: string; taxRate?: number; companyId: string; quantity: number; priceTier: string; unitPrice: number; subtotal: number; }
