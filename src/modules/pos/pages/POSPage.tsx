@@ -33,6 +33,7 @@ import { AmountInput } from '../components/AmountInput';
 import { CheckoutClientPicker } from '../components/CheckoutClientPicker';
 import { useDialogBehavior } from '../../../shared/hooks/useDialogBehavior';
 import { can } from '../../../shared/utils/permissions';
+import { PickerSelect } from '../../../shared/components/PickerSelect';
 
 type VoucherChoice = 'NONE' | 'BOLETA' | 'FACTURA';
 /** Quick names for a new credit account: shops usually track credit per crop campaign. */
@@ -1177,7 +1178,7 @@ export function POSPage() {
             )}
             {/* ── GRID VIEW ── */}
             {viewMode === 'grid' && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] sm:gap-4">
               {filteredProducts.map((p) => {
                 const price = tierId && companyId ? resolvePrice(p, tierId, companyId, selectedBranch?.id) : undefined;
                 const qty = cartQty(p.id);
@@ -1281,7 +1282,7 @@ export function POSPage() {
                       </div>
                     )}
 
-                    <div className="relative w-full aspect-[4/3] sm:aspect-square rounded-lg bg-primary-50 text-primary-700 flex items-center justify-center mb-3 group-hover:bg-primary-100 transition-colors overflow-hidden">
+                    <div className="relative w-full aspect-[4/3] rounded-lg bg-primary-50 text-primary-700 flex items-center justify-center mb-3 group-hover:bg-primary-100 transition-colors overflow-hidden">
                       {p.imageUrl
                         ? <img src={p.imageUrl} alt={p.name} className="absolute inset-0 w-full h-full object-cover" />
                         : <Package size={32} />
@@ -1388,31 +1389,17 @@ export function POSPage() {
           )}
           <div className="flex items-center gap-2 mb-2">
             <Building2 size={16} className="text-gray-400" />
-            <span className="text-sm text-gray-500 shrink-0 w-14">Empresa:</span>
-            <select
-              value={companyId}
-              onChange={(e) => setCompanyId(e.target.value)}
+            <span className="text-sm text-gray-500 shrink-0 w-16">Empresa:</span>
+            <PickerSelect label="Empresa" value={companyId} onChange={setCompanyId} className="flex-1"
+              options={companies.map((c) => ({ value: c.id, label: c.name, hint: c.ruc ? `RUC ${c.ruc}` : undefined }))}
               disabled={quoteLocked}
-              aria-label="Empresa"
-              title={quoteLocked ? 'La empresa viene de la cotización' : undefined}
-              className="flex-1 min-w-0 text-sm bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:bg-white disabled:opacity-70"
-            >
-              {companies.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
-            </select>
+              title={quoteLocked ? 'La empresa viene de la cotización' : undefined} />
           </div>
           <div className="flex items-center gap-2">
             <Tag size={16} className="text-gray-400" />
-            <span className="text-sm text-gray-500 shrink-0 w-14">Rango:</span>
-            <select
-              value={tierId}
-              onChange={(e) => setTierId(e.target.value)}
-              aria-label="Rango de precio"
-              className="flex-1 min-w-0 text-sm bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:bg-white"
-            >
-              {tiers.map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </select>
+            <span className="text-sm text-gray-500 shrink-0 w-16">Rango:</span>
+            <PickerSelect label="Rango de precio" value={tierId} onChange={setTierId} className="flex-1"
+              options={tiers.map((t) => ({ value: t.id, label: t.name }))} />
           </div>
         </div>
 
