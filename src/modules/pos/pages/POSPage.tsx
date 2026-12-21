@@ -12,7 +12,7 @@ import { useCreateQuote, useQuote, useConvertQuote } from '../../quotes/hooks/us
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePOSStock } from '../hooks/usePOSStock';
-import { Printer, Search, Plus, Minus, Trash2, Package, X, ShoppingCart, CreditCard, User, Pencil, Tag, ScrollText, Landmark, ChevronDown, LayoutGrid, List, AlertTriangle, RefreshCw, Lock, Unlink, SlidersHorizontal, Building2 } from 'lucide-react';
+import { Banknote, Smartphone, ArrowLeftRight, Wallet, Printer, Search, Plus, Minus, Trash2, Package, X, ShoppingCart, CreditCard, User, Pencil, Tag, ScrollText, Landmark, ChevronDown, LayoutGrid, List, AlertTriangle, RefreshCw, Lock, Unlink, SlidersHorizontal, Building2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import type { Product, ProductPrice, Category, Company, Client, PriceTier, PaymentMethod, CreditAccount, ProductLot, Sale } from '../../../shared/types';
 import { productLotService } from '../../stock/services/productLotService';
@@ -30,9 +30,22 @@ import { checkoutDocuments, emitCheckoutDocuments } from '../services/posBilling
 import { CheckoutClientForm } from '../components/CheckoutClientForm';
 import { checkoutTotal, creditCheckout } from '../utils/creditCheckout';
 import { AmountInput } from '../components/AmountInput';
+import { CheckoutClientPicker } from '../components/CheckoutClientPicker';
 import { useDialogBehavior } from '../../../shared/hooks/useDialogBehavior';
 
 type VoucherChoice = 'NONE' | 'BOLETA' | 'FACTURA';
+/** Quick names for a new credit account: shops usually track credit per crop campaign. */
+const CROP_SUGGESTIONS = ['Arroz', 'Maíz', 'Caña', 'Espárrago', 'Palta', 'Papa'];
+/** Icon and color for a payment method, recognised by its configured name. */
+function methodLook(name: string) {
+  const text = name.toLowerCase();
+  if (/efectivo|cash|contado/.test(text)) return { icon: Banknote, color: 'bg-green-600' };
+  if (/yape/.test(text)) return { icon: Smartphone, color: 'bg-purple-600' };
+  if (/plin/.test(text)) return { icon: Smartphone, color: 'bg-cyan-600' };
+  if (/transfer|dep[oó]sito|banco|cuenta/.test(text)) return { icon: ArrowLeftRight, color: 'bg-blue-600' };
+  if (/tarjeta|visa|master|pos|card/.test(text)) return { icon: CreditCard, color: 'bg-slate-700' };
+  return { icon: Wallet, color: 'bg-gray-500' };
+}
 const voucherStorageKey = (branchId?: string) => `agromax.pos.voucher.${branchId || ''}`;
 /** Each branch keeps the last document type it chose, so a shop that always issues boletas doesn't reselect it. */
 function rememberedVoucher(branchId?: string): VoucherChoice {
@@ -287,7 +300,6 @@ export function POSPage() {
     setClientId(client?.id || '');
     setCreditAccountId('new');
     setCreditName('');
-    if (!client) setIsCredit(false);
     if (voucherType !== 'NONE') {
       const number = client?.documentNumber || '';
       setRecipient(recipientFormFromParty(client ? { name: client.name, documentType: number.length === 11 ? 'RUC' : number.length === 8 ? 'DNI' : 'UNIDENTIFIED', documentNumber: number || undefined, address: client.address, email: client.email } : undefined, voucherType));
@@ -328,7 +340,9 @@ export function POSPage() {
   const catRowRef = useRef<HTMLDivElement>(null);
   const subRowRef = useRef<HTMLDivElement>(null);
 
-  const { data: openCredits } = useOpenClientCredits(isCredit ? clientId : '');
+  // Loaded for any chosen client, so the cashier sees their debt even when selling for cash.
+  const { data: openCredits } = useOpenClientCredits(clientId);
+  const [editRecipient, setEditRecipient] = useState(false);
 
   const { data: stockList, refetch: refetchStock, isFetching: stockFetching, isLoading: stockLoading } = usePOSStock(companyId, selectedBranch?.id);
 
@@ -657,6 +671,7 @@ export function POSPage() {
     setSplitPayments([{ paymentMethodId, amount: Math.round(total * 100) / 100 }]);
     if (voucherType !== 'NONE' && productBillingError) setVoucherType('NONE');
     setRecipient(recipientFormFromParty(selectedParty(clientId), voucherType === 'FACTURA' ? 'FACTURA' : 'BOLETA'));
+    setEditRecipient(false);
     setCheckoutResult(null); setShowCheckout(true);
   };
 
@@ -845,8 +860,26 @@ export function POSPage() {
     } finally { checkoutLock.current = false; setCheckoutBusy(false); }
   };
 
-  const creditNameMissing = isCredit && creditAccountId === 'new' && !creditName.trim();
-  const confirmDisabled = checkoutBusy || showNewClient || (isCredit ? (!!creditPayment.error || creditNameMissing) : !paymentState.ok)
+  const creditNameMissing = isCredit && !!clientId && creditAccountId === 'new' && !creditName.trim();
+  const selectedCheckoutClient = clients.find(client => client.id === clientId);
+  const openAccounts = ((openCredits as CreditAccount[] | undefined) || []).filter(account => account.status !== 'PAID' && account.status !== 'CANCELLED');
+  const clientDebt = clientId && openCredits ? { pending: openAccounts.reduce((sum, account) => sum + account.pendingAmount, 0), accounts: openAccounts.length } : undefined;
+  const recipientError = voucherType !== 'NONE' ? recipientFormError(recipient, total) : undefined;
+  /** What row `index` must cover once the other rows are counted. */
+  const rowDue = (index: number) => Math.max(0, Math.round(total * 100) - splitPayments.reduce((sum, row, i) => i === index ? sum : sum + Math.round((row.amount || 0) * 100), 0)) / 100;
+  /** Choosing the main method: digital methods are charged exact; cash keeps what was typed (or the amount due). */
+  const chooseMainMethod = (methodId: string) => {
+    const current = splitPayments[0];
+    const cash = isCashLikeMethod(methodId);
+    updatePaymentRow(0, { paymentMethodId: methodId, ...(!cash || !current?.amount ? { amount: rowDue(0) } : {}) });
+  };
+  const addPaymentRow = () => {
+    const used = new Set(splitPayments.map(row => row.paymentMethodId));
+    const next = paymentMethods.find(method => !used.has(method.id) && !isCashLikeMethod(method.id)) || paymentMethods.find(method => !used.has(method.id));
+    if (!next) return;
+    setSplitPayments(current => rebalanceCash([...current, { paymentMethodId: next.id, amount: isCashLikeMethod(next.id) ? 0 : Math.max(0, paymentState.missing || 0) }]));
+  };
+  const confirmDisabled = checkoutBusy || showNewClient || (isCredit ? (!clientId || !!creditPayment.error || creditNameMissing) : !paymentState.ok)
     || (voucherType !== 'NONE' && (!!productBillingError || !!recipientFormError(recipient, total) || (!isCredit && !fiscalReady)));
   const checkoutRef = useRef<HTMLDivElement>(null);
   const cashInputRef = useRef<HTMLInputElement>(null);
@@ -1776,293 +1809,206 @@ export function POSPage() {
         <div className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center sm:p-4">
           {/* While charging, a stray click outside must not discard what was typed. */}
           <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={checkoutResult ? startNewSale : undefined} />
-          <div ref={checkoutRef} tabIndex={-1} onKeyDown={checkoutKeyDown} role="dialog" aria-modal="true" aria-label="Cobrar venta" className="relative bg-white sm:rounded-2xl shadow-2xl w-full sm:max-w-xl flex flex-col h-full sm:h-auto sm:max-h-[92vh] focus:outline-none">
+          <div ref={checkoutRef} tabIndex={-1} onKeyDown={checkoutKeyDown} role="dialog" aria-modal="true" aria-label="Cobrar venta"
+            className={`relative bg-white sm:rounded-2xl shadow-2xl w-full flex flex-col h-full sm:h-auto sm:max-h-[94vh] focus:outline-none ${checkoutResult ? 'sm:max-w-xl' : 'sm:max-w-2xl lg:max-w-5xl'}`}>
 
             {/* Header */}
-            <div className="bg-primary-600 sm:rounded-t-2xl px-4 py-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6 sm:py-6 text-white shrink-0">
-              <div className="flex items-start justify-between mb-1 sm:mb-4">
-                <div>
-                  <p className="text-white/70 text-sm sm:mb-1">{headerItemCount} {headerItemCount === 1 ? 'producto' : 'productos'}{sourceQuoteNumber && !checkoutResult ? ` · Cotización ${sourceQuoteNumber}` : ''}</p>
-                  <p className="text-3xl sm:text-4xl font-bold tracking-tight">S/ {(checkoutResult?.sale.total ?? total).toFixed(2)}</p>
-                </div>
-                <button disabled={checkoutBusy} onClick={closeCheckout} aria-label="Cerrar cobro" className="p-2.5 rounded-xl hover:bg-white/20 transition-colors mt-1">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6 sm:pt-4">
+              <div className="min-w-0">
+                <h2 className="text-lg font-bold text-gray-900">{checkoutResult ? 'Venta registrada' : 'Cobrar venta'}</h2>
+                <p className="truncate text-xs text-gray-500">{headerItemCount} {headerItemCount === 1 ? 'producto' : 'productos'}{selectedBranch?.name ? ` · ${selectedBranch.name}` : ''}{sourceQuoteNumber && !checkoutResult ? ` · Cotización ${sourceQuoteNumber}` : ''}</p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className={`text-xl font-extrabold tracking-tight ${checkoutResult ? '' : 'lg:hidden'} ${isCredit && !checkoutResult ? 'text-orange-600' : 'text-gray-900'}`}>S/ {(checkoutResult?.sale.total ?? total).toFixed(2)}</span>
+                <button disabled={checkoutBusy} onClick={checkoutResult ? startNewSale : closeCheckout} aria-label="Cerrar cobro" className="rounded-xl p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-800">
                   <X size={20} />
                 </button>
-              </div>
-              <div className="flex justify-between mt-0.5 sm:mt-1 text-[11px] sm:text-xs text-white/60">
-                <span>Base imponible: S/ {headerBase.toFixed(2)}</span>
-                <span>IGV: S/ {headerTax.toFixed(2)}</span>
               </div>
             </div>
 
             {/* Body */}
-            <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6 space-y-6">
-              {checkoutResult ? <CheckoutBillingResult sale={checkoutResult.sale} documents={checkoutResult.documents} error={checkoutResult.error} note={checkoutResult.note} busy={checkoutBusy} onPreview={setPrintPreview} onRefresh={refreshEmission} cashReceived={checkoutResult.cashReceived} change={checkoutResult.change} /> : <fieldset disabled={checkoutBusy} className="space-y-6">
+            <div className={`flex-1 overflow-y-auto ${checkoutResult ? 'px-4 py-4 sm:px-6 sm:py-6' : ''}`}>
+              {checkoutResult ? <CheckoutBillingResult sale={checkoutResult.sale} documents={checkoutResult.documents} error={checkoutResult.error} note={checkoutResult.note} busy={checkoutBusy} onPreview={setPrintPreview} onRefresh={refreshEmission} cashReceived={checkoutResult.cashReceived} change={checkoutResult.change} />
+              : <fieldset disabled={checkoutBusy} className="min-w-0">
+              <div className="grid lg:grid-cols-[1.08fr_1fr]">
 
-              {/* 1. Cliente */}
-              <div>
-                <div className="flex flex-wrap items-center gap-2 mb-3">
-                  <span className="w-6 h-6 rounded-full bg-primary-100 text-primary-700 text-xs font-bold flex items-center justify-center shrink-0">1</span>
-                  <span className="text-sm font-bold text-gray-700 uppercase tracking-wide">Cliente</span>
-                  <span className="text-xs text-gray-500 font-normal normal-case">{isCredit ? 'requerido' : 'opcional'}</span>
-                  <button type="button" disabled={showNewClient} onClick={() => setShowNewClient(true)} className="ml-auto inline-flex items-center gap-1 rounded-lg bg-primary-50 px-3 py-2 text-sm font-bold text-primary-700 hover:bg-primary-100 disabled:opacity-50"><Plus size={16} /> Nuevo cliente</button>
+              {/* A · Comprobante y cliente (derecha en escritorio, primero en celular) */}
+              <section aria-label="Comprobante y cliente" className="space-y-4 px-4 pt-4 sm:px-6 lg:col-start-2 lg:row-start-1 lg:border-l lg:border-gray-100 lg:bg-gray-50 lg:pt-5">
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Comprobante</span>
+                    <span className="text-xs font-semibold text-primary-700">Recordado en esta sucursal</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 rounded-xl bg-gray-100 p-1" role="radiogroup" aria-label="Tipo de comprobante">
+                    {(['NONE', 'BOLETA', 'FACTURA'] as const).map((v) => (
+                      <button key={v} type="button" role="radio" aria-checked={voucherType === v} onClick={() => chooseVoucher(v)}
+                        disabled={checkoutBusy || (v !== 'NONE' && !!productBillingError)} title={v !== 'NONE' ? productBillingError : undefined}
+                        className={`rounded-lg py-2 text-sm font-semibold transition-colors disabled:opacity-40 ${voucherType === v ? 'bg-white text-primary-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>
+                        {v === 'NONE' ? 'Nota de venta' : v === 'BOLETA' ? 'Boleta' : 'Factura'}
+                      </button>
+                    ))}
+                  </div>
+                  {productBillingError && <p role="alert" className="mt-2 rounded-lg bg-amber-50 p-2.5 text-xs text-amber-900">{productBillingError} Puedes vender con nota de venta o guardar una cotización.</p>}
                 </div>
-                <select
-                  value={clientId}
-                  disabled={showNewClient}
-                  aria-label="Cliente de la venta"
-                  onChange={(e) => selectCheckoutClient(clients.find(client => client.id === e.target.value))}
-                  className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-400 bg-white"
-                >
-                  <option value="">— Consumidor final —</option>
-                  {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+
+                <CheckoutClientPicker selected={selectedCheckoutClient} disabled={checkoutBusy}
+                  onSelect={client => { if (client) setCheckoutClients(previous => [...previous.filter(item => item.id !== client.id), client]); selectCheckoutClient(client); }}
+                  onManual={() => setShowNewClient(true)} debt={clientDebt} requireRuc={voucherType === 'FACTURA'}
+                  requirement={isCredit ? 'Obligatorio para crédito' : voucherType === 'FACTURA' ? 'RUC obligatorio' : voucherType === 'BOLETA' && Math.round(total * 100) > 70_000 ? 'DNI o RUC obligatorio (más de S/ 700)' : 'Opcional'} />
                 {showNewClient && <div data-no-enter-submit><CheckoutClientForm onCancel={() => setShowNewClient(false)} onSelect={client => {
                   setCheckoutClients(previous => [...previous.filter(item => item.id !== client.id), client]);
                   selectCheckoutClient(client);
                   setShowNewClient(false);
                 }} /></div>}
-              </div>
 
-              <div className="border-t border-gray-100" />
+                {voucherType !== 'NONE' && <div data-no-enter-submit className="rounded-xl border border-gray-200 bg-white p-3 text-xs text-gray-600">
+                  <div className="flex items-start justify-between gap-2">
+                    {recipientError ? <p className="min-w-0 font-semibold text-amber-800">{recipientError}</p>
+                      : <p className="min-w-0">{voucherType === 'FACTURA' ? 'Factura' : 'Boleta'} a nombre de <strong className="text-gray-900">{recipient.mode === 'BOLETA_SIMPLE' ? 'CONSUMIDOR FINAL' : recipient.name || '—'}</strong>{recipient.mode !== 'BOLETA_SIMPLE' && recipient.number ? ` · ${recipient.number}` : ''}</p>}
+                    <button type="button" onClick={() => setEditRecipient(value => !value)} className="shrink-0 font-semibold text-primary-700 hover:underline">{editRecipient ? 'Listo' : 'Editar datos'}</button>
+                  </div>
+                  {editRecipient && <div className="mt-3"><BillingRecipientForm value={recipient} onChange={setRecipient} total={total} documentType={voucherType} disabled={checkoutBusy} heading="Datos del comprobante" /></div>}
+                </div>}
+              </section>
 
-              {/* 2. Comprobante */}
-              <div>
-                <div className="flex items-center gap-2 mb-3">
-                  <span className="w-6 h-6 rounded-full bg-primary-100 text-primary-700 text-xs font-bold flex items-center justify-center shrink-0">2</span>
-                  <span className="text-sm font-bold text-gray-700 uppercase tracking-wide">Comprobante</span>
+              {/* B · Pago (izquierda en escritorio) */}
+              <section aria-label="Pago" className="space-y-4 px-4 pt-5 sm:px-6 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:py-5">
+                <div className="grid grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1" role="radiogroup" aria-label="Tipo de pago">
+                  <button type="button" role="radio" aria-checked={!isCredit} onClick={() => setIsCredit(false)} className={`rounded-lg py-2 text-sm font-semibold ${!isCredit ? 'bg-white text-primary-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>Pago inmediato</button>
+                  <button type="button" role="radio" aria-checked={isCredit} onClick={() => setIsCredit(true)} className={`rounded-lg py-2 text-sm font-semibold ${isCredit ? 'bg-white text-orange-600 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>A crédito</button>
                 </div>
-                <div className="grid grid-cols-3 gap-3">
-                  {(['NONE', 'BOLETA', 'FACTURA'] as const).map((v) => (
-                    <button
-                      key={v}
-                      onClick={() => chooseVoucher(v)}
-                      disabled={checkoutBusy || (v !== 'NONE' && !!productBillingError)}
-                      title={v !== 'NONE' ? productBillingError : undefined}
-                      className={`py-3 rounded-xl text-sm font-semibold transition-colors border-2 ${
-                        voucherType === v
-                          ? 'bg-primary-600 text-white border-primary-600 shadow-sm'
-                          : 'bg-white text-gray-600 border-gray-200 hover:border-primary-300 hover:bg-primary-50'
-                      }`}
-                    >
-                      {v === 'NONE' ? 'Nota de venta' : v === 'BOLETA' ? 'Boleta' : 'Factura'}
-                    </button>
-                  ))}
-                </div>
-              </div>
 
-              <div className="border-t border-gray-100" />
-
-              {productBillingError && <p role="alert" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{productBillingError} Puedes guardar una cotización o vender con nota de venta.</p>}
-              {voucherType !== 'NONE' && <div data-no-enter-submit><BillingRecipientForm value={recipient} onChange={setRecipient} total={total} documentType={voucherType} disabled={checkoutBusy} heading={voucherType === 'FACTURA' ? 'Receptor de la factura' : 'Receptor de la boleta'} /></div>}
-              {/* 3. Tipo de pago */}
-              <div>
-                <div className="flex items-center gap-2 mb-3">
-                  <span className="w-6 h-6 rounded-full bg-primary-100 text-primary-700 text-xs font-bold flex items-center justify-center shrink-0">3</span>
-                  <span className="text-sm font-bold text-gray-700 uppercase tracking-wide">Tipo de pago</span>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setIsCredit(false)}
-                    className={`py-3 rounded-xl text-sm font-semibold transition-colors border-2 flex items-center justify-center gap-2 ${
-                      !isCredit ? 'bg-primary-600 text-white border-primary-600 shadow-sm' : 'bg-white text-gray-600 border-gray-200 hover:border-primary-300 hover:bg-primary-50'
-                    }`}
-                  >
-                    <CreditCard size={16} /> Pago inmediato
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!clientId}
-                    onClick={() => setIsCredit(true)}
-                    className={`py-3 rounded-xl text-sm font-semibold transition-colors border-2 flex items-center justify-center gap-2 ${
-                      isCredit ? 'bg-orange-500 text-white border-orange-500 shadow-sm' : 'bg-white text-gray-600 border-gray-200 hover:border-orange-300 hover:bg-orange-50'
-                    } disabled:opacity-40 disabled:cursor-not-allowed`}
-                  >
-                    <Landmark size={16} /> A crédito
-                  </button>
-                </div>
-                {!clientId && (
-                  <p className="mt-2 text-xs text-gray-400 flex items-center gap-1">
-                    <User size={11} /> Selecciona un cliente para habilitar el pago a crédito
-                  </p>
-                )}
-              </div>
-
-              {/* Crédito — cuenta */}
-              {isCredit && (
-                <>
-                  <div className="border-t border-gray-100" />
+                {!isCredit && splitPayments.length > 0 && <>
                   <div>
-                    <div className="flex items-center gap-2 mb-3">
-                      <span className="w-6 h-6 rounded-full bg-orange-100 text-orange-700 text-xs font-bold flex items-center justify-center shrink-0">4</span>
-                      <span className="text-sm font-bold text-gray-700 uppercase tracking-wide">Cuenta de crédito</span>
+                    <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-gray-500">Método de pago</p>
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
+                      {paymentMethods.map(method => {
+                        const look = methodLook(method.name), Icon = look.icon, on = splitPayments[0]?.paymentMethodId === method.id;
+                        return <button key={method.id} type="button" aria-pressed={on} onClick={() => chooseMainMethod(method.id)}
+                          className={`rounded-xl border-2 px-1 pb-2 pt-2.5 text-center text-xs font-semibold transition-colors ${on ? 'border-primary-500 bg-primary-50 text-primary-800 ring-2 ring-primary-100' : 'border-gray-200 bg-white text-gray-700 hover:border-primary-300'}`}>
+                          <span className={`mx-auto mb-1 flex h-7 w-7 items-center justify-center rounded-lg text-white ${look.color}`}><Icon size={15} aria-hidden="true" /></span>
+                          <span className="block truncate">{method.name}</span>
+                        </button>;
+                      })}
+                    </div>
+                  </div>
+
+                  {(() => {
+                    const row = splitPayments[0], cash = isCashLikeMethod(row.paymentMethodId), due = rowDue(0);
+                    return <div>
+                      <div className="mb-2 flex items-center justify-between">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">{cash ? 'Monto recibido' : 'Monto'}</span>
+                        <span className="hidden text-xs text-gray-400 sm:inline">Escribe y pulsa Enter</span>
+                      </div>
+                      <div className="relative">
+                        <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-semibold text-gray-400">S/</span>
+                        <AmountInput ref={cashInputRef} aria-label={`${cash ? 'Monto recibido' : 'Monto'} en ${paymentMethodsById.get(row.paymentMethodId)?.name || 'el método elegido'}`}
+                          value={row.amount} onFocus={event => event.target.select()} onValueChange={amount => updatePaymentRow(0, { amount })} placeholder="0.00"
+                          className="w-full rounded-xl border-2 border-gray-200 bg-white py-3 pl-10 pr-36 text-2xl font-bold text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-primary-100" />
+                        <button type="button" onClick={() => updatePaymentRow(0, { amount: due })} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg border border-primary-200 bg-primary-50 px-2.5 py-1.5 text-xs font-bold text-primary-700 hover:bg-primary-100">Exacto · S/ {due.toFixed(2)}</button>
+                      </div>
+                      {cash && due > 0 && <div className="mt-2 grid grid-cols-4 gap-2">
+                        {quickCashAmounts(due).slice(0, 4).map(amount => <button key={amount} type="button" onClick={() => updatePaymentRow(0, { amount })}
+                          className={`rounded-lg border py-2 text-sm font-bold ${Math.abs(row.amount - amount) < 0.005 ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 bg-white text-gray-700 hover:border-primary-300'}`}>S/ {amount}</button>)}
+                      </div>}
+                    </div>;
+                  })()}
+
+                  {splitPayments.slice(1).map((row, offset) => { const idx = offset + 1; return (
+                    <div key={idx} className="rounded-xl border border-gray-200 bg-gray-50 p-3">
+                      <div className="mb-2 flex items-center justify-between"><span className="text-xs font-bold text-gray-600">Segundo pago</span>
+                        <button type="button" aria-label="Quitar este método de pago" onClick={() => removePaymentRow(idx)} className="rounded-lg p-1.5 text-red-500 hover:bg-red-50"><X size={16} /></button></div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {paymentMethods.map(method => <button key={method.id} type="button" aria-pressed={row.paymentMethodId === method.id} onClick={() => updatePaymentRow(idx, { paymentMethodId: method.id })}
+                          className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${row.paymentMethodId === method.id ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 bg-white text-gray-600'}`}>{method.name}</button>)}
+                      </div>
+                      <div className="relative mt-2">
+                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-gray-400">S/</span>
+                        <AmountInput aria-label={`Monto en ${paymentMethodsById.get(row.paymentMethodId)?.name || 'el segundo método'}`} value={row.amount} onFocus={event => event.target.select()}
+                          onValueChange={amount => updatePaymentRow(idx, { amount })} placeholder="0.00" className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-3 text-base font-bold focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-100" />
+                      </div>
+                    </div>); })}
+
+                  <div role="status" className={`flex items-center justify-between gap-2 rounded-xl border-2 px-4 py-3 ${
+                    paymentState.tone === 'complete' ? 'border-green-200 bg-green-50 text-green-700'
+                      : paymentState.tone === 'change' ? 'border-blue-200 bg-blue-50 text-blue-700'
+                      : paymentState.tone === 'missing' ? 'border-orange-200 bg-orange-50 text-orange-700' : 'border-red-200 bg-red-50 text-red-700'}`}>
+                    <span className="text-base font-extrabold">{paymentState.text}</span>
+                    {paymentState.received !== undefined && <span className="text-xs font-semibold">Recibido S/ {paymentState.received.toFixed(2)}</span>}
+                  </div>
+                  {paymentState.suspicious && <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Revisa el monto recibido: el vuelto sería S/ {paymentState.change?.toFixed(2)}.</p>}
+                  {paymentMethods.length > 1 && splitPayments.length < 3 && <button type="button" onClick={addPaymentRow} className="text-sm font-semibold text-primary-700 hover:underline">+ Pagar con {splitPayments.length === 1 ? 'dos métodos (mixto)' : 'otro método'}</button>}
+                </>}
+
+                {isCredit && <>
+                  {!clientId ? <div className="rounded-xl border-2 border-dashed border-orange-200 bg-orange-50 p-4 text-sm text-orange-900">
+                    <p className="font-bold">Elige el cliente</p>
+                    <p className="mt-1 text-xs">Búscalo por DNI, RUC o nombre <span className="lg:hidden">arriba</span><span className="hidden lg:inline">a la derecha</span>. Aquí aparecerán sus cuentas de crédito abiertas.</p>
+                  </div> : <div>
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Cuenta de crédito</span>
+                      <span className="text-xs text-gray-400">{openAccounts.length ? `${openAccounts.length} abierta${openAccounts.length === 1 ? '' : 's'}` : 'Sin cuentas abiertas'}</span>
                     </div>
                     <div className="space-y-2">
-                      <button
-                        type="button"
-                        onClick={() => { setCreditAccountId('new'); setCreditName(''); }}
-                        className={`w-full px-4 py-3 rounded-xl text-sm font-semibold border-2 text-left transition-colors ${
-                          creditAccountId === 'new' ? 'bg-orange-50 border-orange-400 text-orange-800' : 'bg-white border-gray-200 text-gray-500 hover:border-orange-300'
-                        }`}
-                      >
-                        + Nueva cuenta
-                      </button>
-                      {(openCredits as CreditAccount[] | undefined)?.map((acc) => (
-                        <button
-                          key={acc.id}
-                          type="button"
-                          onClick={() => setCreditAccountId(acc.id)}
-                          className={`w-full px-4 py-3 rounded-xl border-2 text-left transition-colors ${
-                            creditAccountId === acc.id ? 'bg-orange-50 border-orange-400' : 'bg-white border-gray-200 hover:border-orange-300'
-                          }`}
-                        >
-                          <div className="font-semibold text-gray-800">{acc.name || 'Sin nombre'}</div>
-                          <div className="text-sm text-red-500 mt-0.5">Deuda actual: S/ {acc.pendingAmount.toFixed(2)}</div>
-                        </button>
-                      ))}
-                    </div>
-                    {creditAccountId === 'new' && (
-                      <input
-                        aria-label="Nombre de la cuenta de crédito"
-                        value={creditName}
-                        onChange={(e) => setCreditName(e.target.value)}
-                        placeholder="Nombre de la cuenta  (ej: Tomates, Maíz)"
-                        className="mt-3 w-full px-4 py-3 border-2 border-orange-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-orange-300"
-                        autoFocus
-                      />
-                    )}
-                    {creditNameMissing && <p className="mt-1.5 text-xs text-orange-800">Escribe un nombre para la cuenta (por ejemplo, el cultivo) o elige una cuenta abierta.</p>}
-                  </div>
-                  <div className="rounded-xl border border-orange-200 bg-orange-50 p-4 space-y-3">
-                    <label className="flex items-center gap-2 text-sm font-bold text-orange-900"><input type="checkbox" checked={hasInitialPayment} onChange={event => setHasInitialPayment(event.target.checked)} className="h-4 w-4 accent-orange-600" /> Recibir abono inicial</label>
-                    <p className="text-xs text-gray-700">Si el cliente deja algo a cuenta, regístralo aquí. El resto quedará pendiente en Créditos.</p>
-                    {hasInitialPayment && <div className="grid gap-3 sm:grid-cols-2">
-                      <label className="text-sm font-medium text-gray-800">Monto del abono (S/)
-                        <input type="number" inputMode="decimal" min="0.01" step="0.01" value={initialPaymentAmount} onChange={event => setInitialPaymentAmount(event.target.value)} className="mt-1 w-full rounded-lg border border-orange-200 bg-white px-3 py-2" placeholder="0.00" />
-                      </label>
-                      <label className="text-sm font-medium text-gray-800">Método del abono
-                        <select value={initialPaymentMethodId} onChange={event => setInitialPaymentMethodId(event.target.value)} className="mt-1 w-full rounded-lg border border-orange-200 bg-white px-3 py-2"><option value="">Selecciona un método</option>{paymentMethods.map(method => <option key={method.id} value={method.id}>{method.name}</option>)}</select>
-                      </label>
-                    </div>}
-                    {creditPayment.error && <p role="alert" className="text-sm font-medium text-red-700">{creditPayment.error}</p>}
-                    <dl className="space-y-1 text-sm text-gray-800">
-                      <div className="flex justify-between gap-2"><dt>Total de la venta</dt><dd className="font-bold">S/ {total.toFixed(2)}</dd></div>
-                      <div className="flex justify-between gap-2"><dt>Abono inicial</dt><dd className="font-bold">S/ {creditPayment.deposit.toFixed(2)}</dd></div>
-                      <div className="flex justify-between gap-2 border-t border-orange-200 pt-2 text-base"><dt className="font-bold">Saldo de esta venta</dt><dd className="font-bold">S/ {creditPayment.pending.toFixed(2)}</dd></div>
-                      {selectedCredit && <div className="flex justify-between gap-2"><dt>Saldo total de la cuenta</dt><dd className="font-bold">S/ {(selectedCredit.pendingAmount + creditPayment.pending).toFixed(2)}</dd></div>}
-                    </dl>
-                    <p className="text-xs text-gray-700">Los siguientes abonos se registran en Créditos → cliente → Registrar abono.</p>
-                  </div>
-                  {voucherType !== 'NONE' && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Se registrarán la venta, el crédito y el abono. El comprobante quedará pendiente de emisión hasta configurar las cuotas fiscales.</p>}
-                </>
-              )}
-
-              {/* Pago inmediato — métodos */}
-              {!isCredit && (
-                <>
-                  <div className="border-t border-gray-100" />
-                  <div>
-                    <div className="flex items-center gap-2 mb-3">
-                      <span className="w-6 h-6 rounded-full bg-primary-100 text-primary-700 text-xs font-bold flex items-center justify-center shrink-0">4</span>
-                      <span className="text-sm font-bold text-gray-700 uppercase tracking-wide">Método de pago</span>
-                    </div>
-                    <div className="space-y-3">
-                      {splitPayments.map((p, idx) => (
-                        <div key={idx} className="bg-gray-50 rounded-xl p-4 space-y-3">
-                          <div className="flex flex-wrap gap-2">
-                            {paymentMethods.map((m) => (
-                              <button
-                                key={m.id}
-                                type="button"
-                                onClick={() => updatePaymentRow(idx, { paymentMethodId: m.id })}
-                                aria-pressed={p.paymentMethodId === m.id}
-                                className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors border-2 ${getPaymentMethodColors(m.name, p.paymentMethodId === m.id)}`}
-                              >
-                                {m.name}
-                              </button>
-                            ))}
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <div className="relative flex-1">
-                              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm font-medium">S/</span>
-                              <AmountInput
-                                ref={isCashLikeMethod(p.paymentMethodId) || (idx === 0 && !splitPayments.some(row => isCashLikeMethod(row.paymentMethodId))) ? cashInputRef : undefined}
-                                aria-label={`${isCashLikeMethod(p.paymentMethodId) ? 'Monto recibido' : 'Monto'} en ${paymentMethodsById.get(p.paymentMethodId)?.name || 'este método'}`}
-                                value={p.amount}
-                                onFocus={(e) => e.target.select()}
-                                onValueChange={(amount) => updatePaymentRow(idx, { amount })}
-                                placeholder="0.00"
-                                className="w-full pl-9 pr-3 py-3 border-2 border-gray-200 rounded-xl text-base text-right font-semibold focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-400 bg-white"
-                              />
-                            </div>
-                            {splitPayments.length > 1 && (
-                              <button type="button" aria-label="Quitar este método de pago" onClick={() => removePaymentRow(idx)} className="text-red-400 hover:text-red-600 p-2.5 rounded-xl hover:bg-red-50">
-                                <X size={18} />
-                              </button>
-                            )}
-                          </div>
-                          {isCashLikeMethod(p.paymentMethodId) && (() => {
-                            const otherCents = splitPayments.reduce((sum, payment, i) => i === idx ? sum : sum + Math.round((payment.amount || 0) * 100), 0);
-                            const due = Math.max(0, Math.round(total * 100) - otherCents) / 100;
-                            if (due <= 0) return null;
-                            const setAmount = (amount: number) => updatePaymentRow(idx, { amount });
-                            return (
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-xs font-medium text-gray-500">Recibido:</span>
-                                <button type="button" onClick={() => setAmount(due)} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${Math.abs((p.amount || 0) - due) < 0.005 ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 bg-white text-gray-700 hover:border-primary-300'}`}>Exacto</button>
-                                {quickCashAmounts(due).map(amount => (
-                                  <button key={amount} type="button" onClick={() => setAmount(amount)} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${Math.abs((p.amount || 0) - amount) < 0.005 ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 bg-white text-gray-700 hover:border-primary-300'}`}>S/ {amount}</button>
-                                ))}
-                              </div>
-                            );
-                          })()}
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Estado del pago */}
-                    {splitPayments.length > 0 && (
-                      <div role="status" className={`mt-3 rounded-xl border-2 px-4 py-3 flex items-center justify-between gap-2 ${
-                        paymentState.tone === 'complete' ? 'bg-green-50 border-green-200 text-green-700'
-                          : paymentState.tone === 'change' ? 'bg-blue-50 border-blue-200 text-blue-700'
-                          : paymentState.tone === 'missing' ? 'bg-orange-50 border-orange-200 text-orange-700'
-                          : 'bg-red-50 border-red-200 text-red-700'}`}>
-                        <span className="font-bold text-base">{paymentState.text}</span>
-                        {paymentState.tone === 'missing' && paymentState.missing && (
-                          <button type="button" onClick={() => {
-                            const index = Math.max(0, splitPayments.findIndex(row => isCashLikeMethod(row.paymentMethodId)));
-                            updatePaymentRow(index, { amount: Math.round(((splitPayments[index]?.amount || 0) + paymentState.missing!) * 100) / 100 });
-                          }} className="text-sm font-bold text-orange-700 hover:text-orange-900 underline underline-offset-2 px-2 py-2 -my-2 -mr-2">
-                            Completar →
-                          </button>
-                        )}
+                      {openAccounts.map(account => <button key={account.id} type="button" aria-pressed={creditAccountId === account.id} onClick={() => setCreditAccountId(account.id)}
+                        className={`flex w-full items-center justify-between gap-3 rounded-xl border-2 px-3.5 py-2.5 text-left ${creditAccountId === account.id ? 'border-orange-400 bg-orange-50 ring-2 ring-orange-100' : 'border-gray-200 bg-white hover:border-orange-300'}`}>
+                        <span className="min-w-0"><span className="block truncate text-sm font-bold text-gray-900">{account.name || 'Sin nombre'}</span>
+                          <span className="text-xs text-gray-500">Abierta el {new Date(account.createdAt).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', timeZone: 'America/Lima' })} · {account.saleIds.length} {account.saleIds.length === 1 ? 'venta' : 'ventas'}</span></span>
+                        <span className="shrink-0 text-right text-xs font-bold text-orange-700">Debe<br /><span className="text-sm">S/ {account.pendingAmount.toFixed(2)}</span></span>
+                      </button>)}
+                      <div className={`rounded-xl border-2 px-3.5 py-2.5 ${creditAccountId === 'new' ? 'border-orange-400 bg-orange-50' : 'border-dashed border-gray-300 bg-white'}`}>
+                        <button type="button" onClick={() => { setCreditAccountId('new'); }} className="text-sm font-bold text-gray-800">+ Nueva cuenta</button>
+                        {creditAccountId === 'new' && <div data-no-enter-submit>
+                          <input aria-label="Nombre de la cuenta de crédito" value={creditName} onChange={event => setCreditName(event.target.value)} placeholder="Nombre de la cuenta (ej. Arroz 2026)"
+                            className="mt-2 w-full rounded-lg border border-orange-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300" />
+                          <div className="mt-2 flex flex-wrap gap-1.5">{CROP_SUGGESTIONS.map(crop => <button key={crop} type="button" onClick={() => setCreditName(`${crop} ${new Date().getFullYear()}`)}
+                            className="rounded-full border border-gray-200 bg-white px-2.5 py-1 text-xs font-semibold text-gray-600 hover:border-orange-300">{crop}</button>)}</div>
+                        </div>}
                       </div>
-                    )}
-                    {paymentState.suspicious && <p role="alert" className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Revisa el monto recibido: el vuelto sería S/ {paymentState.change?.toFixed(2)}.</p>}
+                    </div>
+                  </div>}
 
-                    {paymentMethods.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const used = new Set(splitPayments.map(p => p.paymentMethodId));
-                          const next = paymentMethods.find(m => !used.has(m.id)) || paymentMethods[0];
-                          if (!next) return;
-                          setSplitPayments(rebalanceCash([...splitPayments, { paymentMethodId: next.id, amount: isCashLikeMethod(next.id) ? 0 : Math.max(0, paymentState.missing || 0) }]));
-                        }}
-                        className="mt-3 w-full py-2.5 border-2 border-dashed border-gray-300 rounded-xl text-sm text-gray-400 hover:border-primary-400 hover:text-primary-600 transition-colors"
-                      >
-                        + Agregar método de pago
-                      </button>
-                    )}
+                  <div className="rounded-xl border-2 border-orange-200 bg-orange-50 p-3.5">
+                    <label className="flex cursor-pointer items-center gap-2 text-sm font-bold text-orange-900">
+                      <input type="checkbox" checked={hasInitialPayment} onChange={event => setHasInitialPayment(event.target.checked)} className="h-4 w-4 accent-orange-600" /> El cliente deja un abono ahora
+                    </label>
+                    {hasInitialPayment && <div className="mt-2.5 space-y-2">
+                      <div className="relative">
+                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-gray-400">S/</span>
+                        <AmountInput aria-label="Monto del abono" value={parseFloat(initialPaymentAmount) || 0} onValueChange={amount => setInitialPaymentAmount(amount ? String(amount) : '')} placeholder="0.00"
+                          className="w-full rounded-lg border border-orange-200 bg-white py-2.5 pl-9 pr-3 text-lg font-bold focus:outline-none focus:ring-2 focus:ring-orange-300" />
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">{paymentMethods.map(method => <button key={method.id} type="button" aria-pressed={initialPaymentMethodId === method.id} onClick={() => setInitialPaymentMethodId(method.id)}
+                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${initialPaymentMethodId === method.id ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 bg-white text-gray-600'}`}>{method.name}</button>)}</div>
+                      <p className="text-xs text-orange-800">El abono entra a la caja de hoy.</p>
+                    </div>}
+                    {creditPayment.error && <p role="alert" className="mt-2 text-sm font-medium text-red-700">{creditPayment.error}</p>}
                   </div>
-                </>
-              )}
+                  {voucherType !== 'NONE' && <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">Se registrarán la venta, el crédito y el abono. El comprobante quedará pendiente de emisión hasta configurar las cuotas fiscales.</p>}
+                </>}
+              </section>
+
+              {/* C · Resumen (derecha, abajo en escritorio) */}
+              <section aria-label="Resumen" className="px-4 py-5 sm:px-6 lg:col-start-2 lg:row-start-2 lg:border-l lg:border-gray-100 lg:bg-gray-50 lg:pt-4">
+                <div className="rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm">
+                  {!isCredit ? <>
+                    <div className="flex justify-between py-1 text-gray-700"><span>Productos ({headerItemCount})</span><span>S/ {total.toFixed(2)}</span></div>
+                    <div className="flex justify-between py-1 text-xs text-gray-500"><span>Base imponible S/ {headerBase.toFixed(2)}</span><span>IGV S/ {headerTax.toFixed(2)}</span></div>
+                    <div className="mt-1.5 flex items-baseline justify-between border-t border-dashed border-gray-300 pt-2.5"><span className="text-xs font-bold tracking-wider text-gray-500">TOTAL</span><strong className="text-3xl font-extrabold tracking-tight text-gray-900">S/ {total.toFixed(2)}</strong></div>
+                  </> : <>
+                    <div className="flex justify-between py-1 text-gray-700"><span>Total de esta venta</span><span>S/ {total.toFixed(2)}</span></div>
+                    <div className="flex justify-between py-1 text-gray-700"><span>Abono inicial</span><span>− S/ {creditPayment.deposit.toFixed(2)}</span></div>
+                    <div className="mt-1.5 flex items-baseline justify-between border-t border-dashed border-gray-300 pt-2.5"><span className="text-xs font-bold tracking-wider text-gray-500">QUEDA A CRÉDITO</span><strong className="text-3xl font-extrabold tracking-tight text-orange-600">S/ {creditPayment.pending.toFixed(2)}</strong></div>
+                    {selectedCredit && <div className="mt-2 flex justify-between gap-2 border-t border-gray-100 pt-2 text-xs"><span className="text-gray-600">Deuda de “{selectedCredit.name || 'la cuenta'}”</span><span className="font-bold text-orange-700">S/ {selectedCredit.pendingAmount.toFixed(2)} → S/ {(selectedCredit.pendingAmount + creditPayment.pending).toFixed(2)}</span></div>}
+                  </>}
+                </div>
+              </section>
+              </div>
               </fieldset>}
             </div>
 
             {/* Footer */}
-            <div className="px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-5 border-t-2 border-gray-100 shrink-0">
+            <div className="shrink-0 border-t border-gray-100 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
               {checkoutResult ? <div className="flex flex-wrap gap-2">
                 {checkoutResult.error && checkoutResult.receiver && !checkoutResult.sale.isCredit && !checkoutResult.documents.some(document => ['SENDING', 'UNKNOWN', 'REJECTED'].includes(document.status)) && <button disabled={checkoutBusy} onClick={continueEmission} className="w-full rounded-xl bg-amber-500 px-4 py-3 font-bold text-white disabled:opacity-50">Continuar emisión</button>}
                 {ticketDocument && <button type="button" disabled={checkoutBusy} onClick={() => void printTicket()} className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 py-3 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><Printer size={18} aria-hidden="true" /> <span className="whitespace-nowrap"><span className="hidden sm:inline">Imprimir </span>ticket</span></button>}
@@ -2075,25 +2021,23 @@ export function POSPage() {
                   <button type="button" disabled={checkoutBusy || billingConnection.isFetching} onClick={() => void billingConnection.refetch()} className="font-semibold underline disabled:opacity-50">Volver a comprobar</button>
                 </div>
               </div>}
-              {voucherType !== 'NONE' && (isCredit || fiscalReady) && recipientFormError(recipient, total) && <p className="mb-3 text-sm text-amber-800" role="status">{recipientFormError(recipient, total)}</p>}
-              {/* Always visible next to the button: what was received and the change, or what is missing. */}
-              {!isCredit && <div className="mb-2.5 flex items-center justify-between gap-3 text-sm">
-                <span className="text-gray-500">{paymentState.received !== undefined ? <>Recibido <strong className="text-gray-800">S/ {paymentState.received.toFixed(2)}</strong></> : 'Pago'}</span>
-                <span className={`font-bold ${paymentState.tone === 'change' ? 'text-blue-700' : paymentState.tone === 'complete' ? 'text-green-700' : paymentState.tone === 'missing' ? 'text-orange-700' : 'text-red-700'}`}>{paymentState.text}</span>
-              </div>}
-              {isCredit && creditNameMissing && <p className="mb-2.5 text-sm text-orange-800">Falta el nombre de la cuenta de crédito.</p>}
-              <button
-                onClick={confirmSale}
-                aria-describedby={voucherType !== 'NONE' && !isCredit && !fiscalReady ? 'checkout-fiscal-block' : undefined}
-                disabled={confirmDisabled}
-                className={`w-full py-3.5 sm:py-4 text-white rounded-xl disabled:opacity-50 font-bold text-base sm:text-lg whitespace-nowrap transition-colors shadow-sm flex items-center justify-center gap-2 ${
-                  isCredit ? 'bg-orange-500 hover:bg-orange-600' : 'bg-primary-600 hover:bg-primary-700'
-                }`}
-              >
-                {isCredit ? <Landmark size={20} /> : <CreditCard size={20} />}
-                {checkoutBusy ? 'Procesando…' : isCredit ? `Registrar crédito · S/ ${total.toFixed(2)}` : voucherType === 'NONE' ? `Confirmar venta · S/ ${total.toFixed(2)}` : `Emitir ${voucherType === 'FACTURA' ? 'factura' : 'boleta'} · S/ ${total.toFixed(2)}`}
-              </button>
-              <p className="mt-2 hidden text-center text-xs text-gray-400 sm:block">Enter confirma · Esc cierra</p>
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-4">
+                <button type="button" onClick={closeCheckout} disabled={checkoutBusy} className="hidden rounded-xl border border-gray-200 px-4 py-3 text-sm font-bold text-gray-700 hover:bg-gray-50 sm:inline-flex sm:items-center sm:gap-2">Cancelar <kbd className="rounded border border-gray-300 px-1.5 text-[10px] font-semibold text-gray-500">Esc</kbd></button>
+                <p className="min-w-0 flex-1 text-sm text-gray-600" role="status">{recipientError && (isCredit || fiscalReady) ? <span className="text-amber-700">{recipientError}</span> : isCredit
+                  ? (!clientId ? <span className="text-orange-700">Elige el cliente para registrar el crédito</span>
+                    : creditNameMissing ? <span className="text-orange-700">Falta el nombre de la cuenta de crédito</span>
+                    : <>{creditPayment.deposit > 0 ? <>Abono <strong className="text-gray-900">S/ {creditPayment.deposit.toFixed(2)}</strong> · </> : null}Saldo <strong className="text-orange-600">S/ {creditPayment.pending.toFixed(2)}</strong></>)
+                  : <>{paymentState.received !== undefined && <>Recibido <strong className="text-gray-900">S/ {paymentState.received.toFixed(2)}</strong> · </>}<strong className={paymentState.tone === 'change' ? 'text-blue-700' : paymentState.tone === 'complete' ? 'text-green-700' : paymentState.tone === 'missing' ? 'text-orange-700' : 'text-red-700'}>{paymentState.text}</strong></>}</p>
+                <button
+                  onClick={confirmSale}
+                  aria-describedby={voucherType !== 'NONE' && !isCredit && !fiscalReady ? 'checkout-fiscal-block' : undefined}
+                  disabled={confirmDisabled}
+                  className={`inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl px-6 py-3.5 text-base font-extrabold text-white shadow-sm transition-colors disabled:opacity-50 sm:text-lg ${isCredit ? 'bg-orange-500 hover:bg-orange-600' : 'bg-primary-600 hover:bg-primary-700'}`}
+                >
+                  {isCredit ? <Landmark size={20} /> : <CreditCard size={20} />}
+                  {checkoutBusy ? 'Procesando…' : isCredit ? `Registrar crédito · S/ ${total.toFixed(2)}` : voucherType === 'NONE' ? `Confirmar venta · S/ ${total.toFixed(2)}` : `Emitir ${voucherType === 'FACTURA' ? 'factura' : 'boleta'} · S/ ${total.toFixed(2)}`}
+                </button>
+              </div>
               </>}
             </div>
           </div>
