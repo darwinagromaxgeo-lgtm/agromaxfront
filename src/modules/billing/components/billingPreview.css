@@ -81,9 +81,9 @@
 .sale-note-company { padding-top: 8px; }
 .sale-note-company h3 { font-size: 19px; margin-bottom: 8px; line-height: 1.2; }
 .sale-note-company p { font-size: 11px; margin-bottom: 4px; }
-.sale-note-reference { border: 1px solid #08883d; text-align: center; }
+.sale-note-reference { border: 1px solid rgb(var(--primary-600)); text-align: center; }
 .sale-note-reference p, .sale-note-reference strong { display: block; padding: 9px 6px; font-size: 13px; font-weight: 700; }
-.sale-note-reference h2 { margin: 0; padding: 9px 6px; background: #08883d; color: white; font-size: 17px; line-height: 1.4; }
+.sale-note-reference h2 { margin: 0; padding: 9px 6px; background: rgb(var(--primary-600)); color: white; font-size: 17px; line-height: 1.4; }
 .sale-note-paper h4 { margin: 10px 0 6px; font-size: 12px; font-weight: 700; }
 .sale-note-client { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #94a3b8; margin: 0 0 8px; }
 .sale-note-client div { display: flex; gap: 9px; padding: 4px 7px; min-width: 0; }
@@ -91,7 +91,7 @@
 .sale-note-client dd, .sale-note-payments dd, .sale-note-totals dd { margin: 0; }
 .sale-note-client .sale-note-wide { grid-column: 1 / -1; }
 .sale-note-items { width: 100%; border-collapse: collapse; border: 1px solid #94a3b8; font-size: 11px; }
-.sale-note-items th { padding: 9px 5px; background: #08883d; color: white; font-size: 11px; font-weight: 700; }
+.sale-note-items th { padding: 9px 5px; background: rgb(var(--primary-600)); color: white; font-size: 11px; font-weight: 700; }
 .sale-note-items th:first-child { width: 42px; white-space: nowrap; }
 .sale-note-items td { padding: 7px 5px; vertical-align: top; border-right: 1px solid #cbd5e1; }
 .sale-note-items td:first-child { width: 42px; text-align: center; }

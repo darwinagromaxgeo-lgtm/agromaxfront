@@ -9,19 +9,9 @@ export default {
         tiny: { raw: '(min-width: 1024px) and (max-height: 640px)' },
       },
       colors: {
-        primary: {
-          50: '#f0fdf4',
-          100: '#dcfce7',
-          200: '#bbf7d0',
-          300: '#86efac',
-          400: '#4ade80',
-          500: '#22c55e',
-          600: '#08883d',
-          700: '#087333',
-          800: '#126a32',
-          900: '#183d2b',
-          950: '#0f281d',
-        },
+        // Read from CSS variables so the system color can be changed at runtime (shared/branding/theme.ts).
+        primary: Object.fromEntries([50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950]
+          .map((shade) => [shade, `rgb(var(--primary-${shade}) / <alpha-value>)`])),
         accent: {
           50: '#fdf2f5',
           100: '#f9dfe7',

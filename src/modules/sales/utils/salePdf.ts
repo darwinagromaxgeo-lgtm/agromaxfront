@@ -4,12 +4,10 @@ import pdfMake from 'pdfmake/build/pdfmake';
 import pdfFonts from 'pdfmake/build/vfs_fonts';
 import type { Client, Company, Product, Sale } from '../../../shared/types';
 import { pdfBrandFooter } from '../../../shared/branding/pdfBrand';
+import { documentColors } from '../../../shared/branding/theme';
 
 (pdfMake as any).addVirtualFileSystem((pdfFonts as any).vfs || (pdfFonts as any).pdfMake?.vfs || pdfFonts);
 
-const BRAND_GREEN = '#08883d';
-const BRAND_GREEN_DARK = '#183d2b';
-const LIGHT_GREEN = '#f0fdf4';
 const BORDER_GRAY = '#cbd5e1';
 
 export interface SalePdfParams {
@@ -94,7 +92,7 @@ export function buildDocDefinition({ sale, companies, client, products }: SalePd
           {
             width: '*',
             stack: [
-              { text: issuer?.name || (hasMultipleIssuers ? 'VENTA MULTIEMPRESA' : 'AGROMAX'), fontSize: 17, bold: true, color: BRAND_GREEN_DARK },
+              { text: issuer?.name || (hasMultipleIssuers ? 'VENTA MULTIEMPRESA' : 'AGROMAX'), fontSize: 17, bold: true, color: documentColors().dark },
               { text: issuer?.ruc ? `RUC ${issuer.ruc}` : 'Documento interno del sistema', margin: [0, 3, 0, 0] },
               ...(issuer?.address ? [{ text: issuer.address, color: '#64748b', margin: [0, 2, 0, 0] }] : []),
               ...(issuer?.phone ? [{ text: `Tel. ${issuer.phone}`, color: '#64748b', margin: [0, 2, 0, 0] }] : []),
@@ -110,7 +108,7 @@ export function buildDocDefinition({ sale, companies, client, products }: SalePd
                   { text: `OPERACIÓN ${operationNumber}`, alignment: 'center', bold: true, fontSize: 10, color: 'white', margin: [0, 4, 0, 0] },
                   { text: 'Vista interna - no sustituye el comprobante electrónico', alignment: 'center', fontSize: 7, color: '#dcfce7', margin: [0, 4, 0, 0] },
                 ],
-                fillColor: BRAND_GREEN,
+                fillColor: documentColors().main,
                 margin: [8, 8, 8, 8],
               }]],
             },
@@ -130,19 +128,19 @@ export function buildDocDefinition({ sale, companies, client, products }: SalePd
           widths: [85, '*', 65, 90],
           body: [
             [
-              { text: 'CLIENTE', bold: true, color: BRAND_GREEN_DARK },
+              { text: 'CLIENTE', bold: true, color: documentColors().dark },
               { text: client?.name || 'Cliente general' },
-              { text: 'FECHA', bold: true, color: BRAND_GREEN_DARK },
+              { text: 'FECHA', bold: true, color: documentColors().dark },
               { text: formatDate(sale.date), alignment: 'right' },
             ],
             [
-              { text: 'DOCUMENTO', bold: true, color: BRAND_GREEN_DARK },
+              { text: 'DOCUMENTO', bold: true, color: documentColors().dark },
               { text: client?.documentNumber || '-' },
-              { text: 'CONDICIÓN', bold: true, color: BRAND_GREEN_DARK },
+              { text: 'CONDICIÓN', bold: true, color: documentColors().dark },
               { text: sale.isCredit ? 'Crédito' : 'Pago inmediato', alignment: 'right' },
             ],
             [
-              { text: 'DIRECCIÓN', bold: true, color: BRAND_GREEN_DARK },
+              { text: 'DIRECCIÓN', bold: true, color: documentColors().dark },
               { text: client?.address || '-', colSpan: 3 },
               {},
               {},
@@ -174,7 +172,7 @@ export function buildDocDefinition({ sale, companies, client, products }: SalePd
           ],
         },
         layout: {
-          fillColor: (row: number) => (row === 0 ? BRAND_GREEN : row % 2 === 0 ? '#f8fafc' : null),
+          fillColor: (row: number) => (row === 0 ? documentColors().main : row % 2 === 0 ? '#f8fafc' : null),
           hLineColor: () => BORDER_GRAY,
           vLineColor: () => BORDER_GRAY,
           hLineWidth: () => 0.5,
@@ -189,7 +187,7 @@ export function buildDocDefinition({ sale, companies, client, products }: SalePd
           {
             width: '*',
             stack: [
-              { text: 'PAGOS', bold: true, color: BRAND_GREEN_DARK, margin: [0, 0, 0, 5] },
+              { text: 'PAGOS', bold: true, color: documentColors().dark, margin: [0, 0, 0, 5] },
               {
                 table: { widths: ['*', 80], body: paymentRows.length > 0 ? paymentRows : [[{ text: 'Sin pagos registrados', colSpan: 2, color: '#94a3b8' }, {}]] },
                 layout: {
@@ -208,11 +206,11 @@ export function buildDocDefinition({ sale, companies, client, products }: SalePd
               body: [
                 [{ text: 'BASE IMPONIBLE', bold: true }, { text: money(roundedBase), alignment: 'right' }],
                 [{ text: 'IGV', bold: true }, { text: money(igv), alignment: 'right' }],
-                [{ text: 'TOTAL', bold: true, color: 'white', fillColor: BRAND_GREEN, fontSize: 11 }, { text: money(sale.total), bold: true, color: 'white', fillColor: BRAND_GREEN, alignment: 'right', fontSize: 11 }],
+                [{ text: 'TOTAL', bold: true, color: 'white', fillColor: documentColors().main, fontSize: 11 }, { text: money(sale.total), bold: true, color: 'white', fillColor: documentColors().main, alignment: 'right', fontSize: 11 }],
               ],
             },
             layout: {
-              fillColor: (row: number) => (row < 2 ? LIGHT_GREEN : null),
+              fillColor: (row: number) => (row < 2 ? documentColors().lighter : null),
               hLineColor: () => BORDER_GRAY,
               vLineColor: () => BORDER_GRAY,
               hLineWidth: () => 0.5,

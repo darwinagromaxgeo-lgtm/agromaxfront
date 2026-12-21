@@ -3,6 +3,7 @@ import { pdfBrandFooter } from './pdfBrand';
 import { companyLogo } from './companyLogos';
 import { numberToWords } from '../../modules/quotes/utils/numberToWords';
 import type { Company, CompanyBankAccount } from '../types';
+import { documentColors } from './theme';
 
 export interface CommercialItem {
   description: string; quantity: number; unit: string; unitPrice: number; subtotal: number; taxType?: string; taxRate?: number;
@@ -15,7 +16,7 @@ export interface CommercialDocumentParams {
   items: CommercialItem[]; total: number; currency?: 'PEN' | 'USD'; notes?: string;
   paymentCondition?: string; payments?: { paymentMethodName: string; amount: number }[]; cancelled?: boolean;
 }
-const GREEN = '#08883d', LIGHT_GREEN = '#dcfce7', BORDER = '#94a3b8';
+const BORDER = '#94a3b8';
 const date = (value?: string | Date) => {
   if (!value) return '—';
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value.split('-').reverse().join('/');
@@ -59,7 +60,7 @@ export function buildCommercialDocument(params: CommercialDocumentParams): any {
   ]);
   while (itemRows.length < 6) itemRows.push(Array.from({ length: 6 }, () => ({ text: ' ' })));
   const totalRow = (name: string, amount: number, final = false) => [
-    { text: name, fillColor: LIGHT_GREEN, bold: true, alignment: 'right', fontSize: final ? 10 : 9, margin: [2, final ? 5 : 2, 2, final ? 5 : 2] },
+    { text: name, fillColor: documentColors().light, bold: true, alignment: 'right', fontSize: final ? 10 : 9, margin: [2, final ? 5 : 2, 2, final ? 5 : 2] },
     { text: symbol, alignment: 'center', bold: final, margin: [0, final ? 5 : 2, 0, 0] },
     { text: amount.toFixed(2), alignment: 'right', bold: final, fontSize: final ? 11 : 9, margin: [0, final ? 5 : 2, 0, 0] },
   ];
@@ -78,9 +79,9 @@ export function buildCommercialDocument(params: CommercialDocumentParams): any {
         ] },
         { width: 176, table: { widths: ['*'], body: [
           [{ text: `R.U.C. ${company?.ruc || '—'}`, alignment: 'center', bold: true, fontSize: 10, margin: [0, 5, 0, 5] }],
-          [{ text: title, fillColor: quotation ? LIGHT_GREEN : GREEN, color: quotation ? '#111827' : '#ffffff', alignment: 'center', bold: true, fontSize: 13, margin: [0, 5, 0, 5] }],
+          [{ text: title, fillColor: quotation ? documentColors().light : documentColors().main, color: quotation ? '#111827' : '#ffffff', alignment: 'center', bold: true, fontSize: 13, margin: [0, 5, 0, 5] }],
           [{ text: params.reference, alignment: 'center', bold: true, fontSize: 10.5, margin: [0, 5, 0, 5] }],
-        ] }, layout: { ...lines, hLineColor: () => GREEN, vLineColor: () => GREEN } },
+        ] }, layout: { ...lines, hLineColor: () => documentColors().main, vLineColor: () => documentColors().main } },
       ], columnGap: 10, margin: [0, 0, 0, 20] },
       ...(params.cancelled ? [{ text: 'VENTA ANULADA', alignment: 'center', bold: true, color: '#b91c1c', margin: [0, 0, 0, 8] }] : []),
       { text: 'DATOS DEL CLIENTE', bold: true, fontSize: 9, margin: [2, 0, 0, 5] },
@@ -100,7 +101,7 @@ export function buildCommercialDocument(params: CommercialDocumentParams): any {
         { text: 'Reciba nuestro más cordial saludo, a la vez, aprovechamos en hacer llegar la cotización solicitada.', fontSize: 8, margin: [2, 0, 0, 7] },
       ] : [{ text: 'DETALLE DE LA VENTA', bold: true, margin: [2, 12, 0, 6] }]),
       { table: { headerRows: 1, dontBreakRows: true, widths: [26, '*', 42, 42, 56, 60], body: [
-        ['ÍTEM', 'DESCRIPCIÓN', 'CANT.', 'U.M.', 'P. UNIT.', 'IMPORTE'].map(text => ({ text, fillColor: quotation ? LIGHT_GREEN : GREEN, color: quotation ? '#111827' : '#ffffff', bold: true, alignment: 'center', fontSize: 8.5 })), ...itemRows,
+        ['ÍTEM', 'DESCRIPCIÓN', 'CANT.', 'U.M.', 'P. UNIT.', 'IMPORTE'].map(text => ({ text, fillColor: quotation ? documentColors().light : documentColors().main, color: quotation ? '#111827' : '#ffffff', bold: true, alignment: 'center', fontSize: 8.5 })), ...itemRows,
       ] }, layout: { ...lines, hLineWidth: (index: number, node: any) => index === 0 || index === 1 || index === node.table.body.length ? .6 : 0, paddingTop: () => 4, paddingBottom: () => 4 } },
       { text: [{ text: 'SON: ', bold: true }, { text: numberToWords(total, currency) }], fontSize: 8, margin: [2, 13, 0, 17] },
       { columns: [
@@ -125,13 +126,13 @@ export function buildCommercialDocument(params: CommercialDocumentParams): any {
       ...(accounts.length ? [
         { text: 'FORMAS DE PAGO', alignment: 'center', fontSize: 9, bold: true, margin: [0, 5, 0, 5] },
         ...(banks.length ? [{ table: { headerRows: 1, dontBreakRows: true, widths: [88, 113, 124, '*'], body: [
-          ['', 'Cuenta:', 'CCI:', 'Titular:'].map(text => ({ text, bold: true, alignment: 'center', fillColor: LIGHT_GREEN })),
+          ['', 'Cuenta:', 'CCI:', 'Titular:'].map(text => ({ text, bold: true, alignment: 'center', fillColor: documentColors().light })),
           ...banks.map(account => [{ text: `${account.bank} (${account.currency})`, bold: true }, { text: account.accountNumber }, { text: account.cci || '—' }, { text: account.holder }].map(cell => ({ ...cell, alignment: 'center', fontSize: 8 }))),
-        ] }, layout: { ...lines, hLineColor: () => GREEN, vLineColor: () => GREEN } }] : []),
+        ] }, layout: { ...lines, hLineColor: () => documentColors().main, vLineColor: () => documentColors().main } }] : []),
         ...(wallets.length ? [{ margin: [0, banks.length ? 6 : 0, 0, 0], table: { headerRows: 1, dontBreakRows: true, widths: [88, 113, '*'], body: [
-          ['Billetera digital', 'Celular', 'Titular'].map(text => ({ text, bold: true, alignment: 'center', fillColor: LIGHT_GREEN })),
+          ['Billetera digital', 'Celular', 'Titular'].map(text => ({ text, bold: true, alignment: 'center', fillColor: documentColors().light })),
           ...wallets.map(account => [{ text: `${account.type === 'YAPE' ? 'Yape' : 'Plin'} (PEN)`, bold: true }, { text: account.accountNumber, bold: true }, { text: account.holder }].map(cell => ({ ...cell, alignment: 'center', fontSize: 9 }))),
-        ] }, layout: { ...lines, hLineColor: () => GREEN, vLineColor: () => GREEN } }] : []),
+        ] }, layout: { ...lines, hLineColor: () => documentColors().main, vLineColor: () => documentColors().main } }] : []),
       ] : []),
       ...(quotation ? [
         { text: 'Sin otro particular me despido pendiente de su requerimiento.', alignment: 'center', fontSize: 8, margin: [0, 14, 0, 5] },

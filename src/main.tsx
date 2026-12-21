@@ -6,7 +6,13 @@ import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './app/providers/AuthProvider';
 import { AppRoutes } from './app/routes/AppRoutes';
 import { installNumberInputWheelGuard } from './shared/utils/numberInputWheel';
+import { applyRememberedBrandColor } from './shared/branding/theme';
+import { applyRememberedUiScale } from './shared/branding/uiScale';
 import './index.css';
+
+// Apply the last known system color before the first paint; the server value refreshes it.
+applyRememberedBrandColor();
+applyRememberedUiScale();
 
 const removeNumberInputWheelGuard = installNumberInputWheelGuard();
 if (import.meta.hot) import.meta.hot.dispose(removeNumberInputWheelGuard);

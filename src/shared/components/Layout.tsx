@@ -91,7 +91,7 @@ const navSections: NavSection[] = [
     label: 'CONFIGURACIÓN',
     settings: true,
     items: [
-      { path: '/admin', label: 'Panel Administrativo', icon: LayoutGrid, roles: ['ADMIN'] },
+      { path: '/settings', label: 'Configuración', icon: Settings, roles: ['ADMIN'] },
       { path: '/companies', label: 'Empresas', icon: Building2, roles: ['ADMIN'] },
       { path: '/branches', label: 'Sucursales', icon: GitBranch, roles: ['ADMIN'] },
       { path: '/settings/bank-accounts', label: 'Cuentas y billeteras', icon: Landmark, roles: ['ADMIN'] },
@@ -221,6 +221,9 @@ export function Layout() {
   const sidebarSections = visibleSections.filter((section) => !section.settings);
   const settingsSections = visibleSections.filter((section) => section.settings);
   const settingsActive = settingsSections.some((section) => section.items.some((item) => isActivePath(item.path)));
+  // Admins get one "Configuración" page with everything; other profiles keep a short menu of what they may open.
+  const canOpenSettings = settingsSections.some((section) => section.items.some((item) => item.path === '/settings'));
+  const insideSettingsPage = canOpenSettings && settingsActive && location.pathname !== '/settings';
   const bottomPaths = new Set(bottomNav.map((item) => item.path));
   const remainingSections = visibleSections
     .map((section) => ({ ...section, items: section.items.filter((item) => !bottomPaths.has(item.path)) }))
@@ -407,7 +410,14 @@ export function Layout() {
               )}
             </div>}
 
-            {settingsSections.length > 0 && (
+            {canOpenSettings ? (
+              <Link to="/settings" aria-label="Configuración" title="Configuración" aria-current={location.pathname === '/settings' ? 'page' : undefined}
+                className={`hidden lg:flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${
+                  settingsActive ? 'border-white bg-white text-primary-700' : 'border-white/20 bg-white/15 text-white hover:bg-white/25'
+                }`}>
+                <Settings size={18} aria-hidden="true" />
+              </Link>
+            ) : settingsSections.length > 0 && (
               <div className="hidden lg:block">
                 <HeaderMenu label="Configuración" active={settingsActive} buttonClassName="w-10" button={<Settings size={18} aria-hidden="true" />}>
                   {(close) => (
@@ -465,6 +475,11 @@ export function Layout() {
 
         <main className="flex-1 p-4 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:p-8 overflow-auto min-w-0">
           {readOnly && <div className="mb-4 rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-900">Contabilidad · Solo consulta y descarga</div>}
+          {insideSettingsPage && (
+            <Link to="/settings" className="mb-3 inline-flex items-center gap-1 rounded-lg px-1 py-1 text-sm font-medium text-primary-700 hover:bg-primary-50">
+              <ChevronLeft size={16} aria-hidden="true" /> Configuración
+            </Link>
+          )}
           <Outlet />
         </main>
 

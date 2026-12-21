@@ -10,7 +10,7 @@ import { prepareLogo } from '../utils/prepareLogo';
 import type { Company } from '../../../shared/types';
 
 /** Upload, preview and remove the logo printed on this company's documents. */
-export function CompanyLogoField({ company }: { company: Company }) {
+export function CompanyLogoField({ company, heading = 'Logo de la empresa' }: { company: Company; heading?: string }) {
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
   const [preparing, setPreparing] = useState(false);
@@ -29,7 +29,7 @@ export function CompanyLogoField({ company }: { company: Company }) {
   const busy = preparing || upload.isPending;
 
   return <section aria-labelledby={`logo-${company.id}`} className="rounded-xl border border-gray-200 bg-gray-50 p-4">
-    <h3 id={`logo-${company.id}`} className="text-sm font-semibold text-gray-800">Logo de la empresa</h3>
+    <h3 id={`logo-${company.id}`} className="text-sm font-semibold text-gray-800">{heading}</h3>
     <p className="mt-0.5 text-xs text-gray-500">Aparece en boletas, facturas, notas de venta, cotizaciones y guías de remisión de este RUC.</p>
     <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
       <div className="flex h-24 w-full items-center justify-center rounded-lg border border-dashed border-gray-300 bg-white p-2 sm:w-56">

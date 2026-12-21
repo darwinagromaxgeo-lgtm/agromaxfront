@@ -2,10 +2,10 @@ import pdfMake from 'pdfmake/build/pdfmake';
 import pdfFonts from 'pdfmake/build/vfs_fonts';
 import type { CreditAccount, Client } from '../../../shared/types';
 import { pdfBrandFooter } from '../../../shared/branding/pdfBrand';
+import { documentColors } from '../../../shared/branding/theme';
 
 (pdfMake as any).addVirtualFileSystem((pdfFonts as any).vfs || (pdfFonts as any).pdfMake?.vfs || pdfFonts);
 
-const BRAND = '#08883d';
 const BRAND_LIGHT = '#dcfce7';
 const BORDER = '#94a3b8';
 const GRAY = '#6b7280';
@@ -48,7 +48,7 @@ function baseHeader(title: string, filters?: ExportParams['filters'], subtitle?:
   const nodes: any[] = [
     {
       columns: [
-        { text: title, fontSize: 16, bold: true, color: BRAND },
+        { text: title, fontSize: 16, bold: true, color: documentColors().main },
         { text: `Generado: ${now}`, fontSize: 8, color: GRAY, alignment: 'right' },
       ],
       margin: [0, 0, 0, subtitle ? 2 : 4],
@@ -156,10 +156,10 @@ export function buildSummaryByDate({ credits, clients, filters, title, subtitle 
           table: {
             widths: ['*', 'auto', 'auto', 'auto'],
             body: [[
-              { text: formatDate(date), bold: true, color: 'white', fillColor: BRAND, fontSize: 10, margin: [4, 3] },
-              { text: `${t.count} cuenta(s)`, fontSize: 8, color: 'white', fillColor: BRAND, alignment: 'right', margin: [4, 3] },
-              { text: `Total: ${money(t.total)}`, fontSize: 8, color: 'white', fillColor: BRAND, alignment: 'right', margin: [4, 3] },
-              { text: `Pendiente: ${money(t.pending)}`, fontSize: 8, color: 'white', fillColor: BRAND, bold: true, alignment: 'right', margin: [4, 3] },
+              { text: formatDate(date), bold: true, color: 'white', fillColor: documentColors().main, fontSize: 10, margin: [4, 3] },
+              { text: `${t.count} cuenta(s)`, fontSize: 8, color: 'white', fillColor: documentColors().main, alignment: 'right', margin: [4, 3] },
+              { text: `Total: ${money(t.total)}`, fontSize: 8, color: 'white', fillColor: documentColors().main, alignment: 'right', margin: [4, 3] },
+              { text: `Pendiente: ${money(t.pending)}`, fontSize: 8, color: 'white', fillColor: documentColors().main, bold: true, alignment: 'right', margin: [4, 3] },
             ]],
           },
           layout: 'noBorders',
@@ -208,7 +208,7 @@ export function buildSummaryByDate({ credits, clients, filters, title, subtitle 
         : { text: '', margin: [0, 0] },
     ],
     styles: {
-      thead: { bold: true, color: 'white', fillColor: BRAND, fontSize: 9, alignment: 'left' },
+      thead: { bold: true, color: 'white', fillColor: documentColors().main, fontSize: 9, alignment: 'left' },
       cardHead: { fontSize: 7, color: GRAY, alignment: 'center', bold: true, margin: [0, 3] },
       cardValue: { fontSize: 11, bold: true, alignment: 'center', margin: [0, 3] },
       cardValueGreen: { fontSize: 11, bold: true, alignment: 'center', color: '#059669', margin: [0, 3] },
@@ -252,7 +252,7 @@ export function buildDetailed({ credits, clients, filters, title, subtitle }: Ex
                   { text: client?.name || 'Cliente sin nombre', fontSize: 11, bold: true, color: 'white' },
                   client?.documentNumber ? { text: `Doc: ${client.documentNumber}`, fontSize: 8, color: '#dcfce7' } : null,
                 ].filter(Boolean),
-                fillColor: BRAND,
+                fillColor: documentColors().main,
                 margin: [6, 4],
               },
               {
@@ -260,7 +260,7 @@ export function buildDetailed({ credits, clients, filters, title, subtitle }: Ex
                   { text: `${t.count} cuenta(s) · Pendiente: ${money(t.pending)}`, fontSize: 9, color: 'white', alignment: 'right' },
                   { text: `Total: ${money(t.total)} · Pagado: ${money(t.paid)}`, fontSize: 8, color: '#dcfce7', alignment: 'right' },
                 ],
-                fillColor: BRAND,
+                fillColor: documentColors().main,
                 margin: [6, 4],
               },
             ]],
@@ -411,7 +411,7 @@ export function buildDetailed({ credits, clients, filters, title, subtitle }: Ex
         : { text: '', margin: [0, 0] },
     ],
     styles: {
-      thead: { bold: true, color: 'white', fillColor: BRAND, fontSize: 9, alignment: 'left' },
+      thead: { bold: true, color: 'white', fillColor: documentColors().main, fontSize: 9, alignment: 'left' },
       itemHead: { bold: true, fontSize: 7, color: '#111827', alignment: 'left' },
       cardHead: { fontSize: 7, color: GRAY, alignment: 'center', bold: true, margin: [0, 3] },
       cardValue: { fontSize: 11, bold: true, alignment: 'center', margin: [0, 3] },

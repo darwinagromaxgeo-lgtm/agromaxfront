@@ -6,6 +6,7 @@ import { Layout } from '../../shared/components/Layout';
 import { AppLoading } from '../../shared/components/AppLoading';
 import { useAuth } from '../providers/AuthProvider';
 import { effectiveHome } from '../../shared/utils/accessPolicy';
+import { useAppearanceSync } from '../../shared/branding/useAppearance';
 
 const ProductsPage = lazy(() => import('../../modules/products/pages/ProductsPage').then(m => ({ default: m.ProductsPage })));
 const PurchasesPage = lazy(() => import('../../modules/purchases/pages/PurchasesPage').then(m => ({ default: m.PurchasesPage })));
@@ -27,7 +28,7 @@ const ClientCreditDetailPage = lazy(() => import('../../modules/credits/pages/Cl
 const CategoriesPage = lazy(() => import('../../modules/categories/pages/CategoriesPage').then(m => ({ default: m.CategoriesPage })));
 const UnitsPage = lazy(() => import('../../modules/units/pages/UnitsPage').then(m => ({ default: m.UnitsPage })));
 const DashboardPage = lazy(() => import('../../modules/dashboard/pages/DashboardPage').then(m => ({ default: m.DashboardPage })));
-const AdminPage = lazy(() => import('../../modules/admin/pages/AdminPage').then(m => ({ default: m.AdminPage })));
+const SettingsPage = lazy(() => import('../../modules/settings/pages/SettingsPage').then(m => ({ default: m.SettingsPage })));
 const UsersPage = lazy(() => import('../../modules/users/pages/UsersPage').then(m => ({ default: m.UsersPage })));
 const KardexPage = lazy(() => import('../../modules/kardex/pages/KardexPage').then(m => ({ default: m.KardexPage })));
 const KardexProductDetailPage = lazy(() => import('../../modules/kardex/pages/KardexProductDetailPage').then(m => ({ default: m.KardexProductDetailPage })));
@@ -49,6 +50,7 @@ function RoleHome() {
 }
 
 export function AppRoutes() {
+  useAppearanceSync();
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
@@ -77,7 +79,8 @@ export function AppRoutes() {
         <Route path="units" element={<Suspense fallback={<Loading />}><UnitsPage /></Suspense>} />
         <Route path="companies" element={<Suspense fallback={<Loading />}><CompaniesPage /></Suspense>} />
         <Route path="price-tiers" element={<ProtectedRoute roles={['ADMIN']}><Suspense fallback={<Loading />}><PriceTiersPage /></Suspense></ProtectedRoute>} />
-        <Route path="admin" element={<ProtectedRoute roles={['ADMIN']}><Suspense fallback={<Loading />}><AdminPage /></Suspense></ProtectedRoute>} />
+        <Route path="settings" element={<ProtectedRoute roles={['ADMIN']}><Suspense fallback={<Loading />}><SettingsPage /></Suspense></ProtectedRoute>} />
+        <Route path="admin" element={<Navigate to="/settings" replace />} />
         <Route path="users" element={<ProtectedRoute roles={['ADMIN']}><Suspense fallback={<Loading />}><UsersPage /></Suspense></ProtectedRoute>} />
         <Route path="settings/bank-accounts" element={<ProtectedRoute roles={['ADMIN']}><Suspense fallback={<Loading />}><BankAccountsPage /></Suspense></ProtectedRoute>} />
         <Route path="branches" element={<ProtectedRoute roles={['ADMIN']}><Suspense fallback={<Loading />}><BranchesPage /></Suspense></ProtectedRoute>} />
