@@ -8,6 +8,8 @@ import { Badge } from '../../../shared/components/Badge';
 import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
 import { Plus, Edit2, Building2, Power } from 'lucide-react';
 import type { Company } from '../../../shared/types';
+import { CompanyLogoField } from '../components/CompanyLogoField';
+import { companyLogoUrl } from '../../../shared/branding/useCompanyLogos';
 
 const field = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/30 disabled:bg-gray-100 disabled:text-gray-500';
 const labelClass = 'mb-1 block text-sm font-medium text-gray-700';
@@ -57,6 +59,9 @@ export function CompaniesPage() {
   );
 
   const columns = [
+    { key: 'logo', header: 'Logo', render: (item: Company) => item.logoUpdatedAt
+      ? <img src={companyLogoUrl(item.id, item.logoUpdatedAt)} alt="" className="h-8 w-20 object-contain" />
+      : <span className="text-xs text-gray-400">—</span> },
     { key: 'name', header: 'Nombre', wrap: true, className: 'min-w-[14rem] font-medium text-gray-800' },
     { key: 'ruc', header: 'RUC', render: (item: Company) => <span className="font-mono text-xs">{item.ruc}</span> },
     { key: 'address', header: 'Dirección', wrap: true, className: 'min-w-[12rem]', render: (item: Company) => item.address || '—' },
@@ -69,6 +74,7 @@ export function CompaniesPage() {
     <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
       <div className="mb-1.5 flex items-start justify-between gap-2">
         <div className="min-w-0">
+          {company.logoUpdatedAt && <img src={companyLogoUrl(company.id, company.logoUpdatedAt)} alt="" className="mb-1.5 h-8 max-w-[8rem] object-contain" />}
           <div className="font-semibold text-gray-800">{company.name}</div>
           <span className="font-mono text-xs text-gray-500">RUC {company.ruc}</span>
         </div>
@@ -133,6 +139,9 @@ export function CompaniesPage() {
           <div><label htmlFor="company-address" className={labelClass}>Dirección</label><input id="company-address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className={field} /></div>
           <div><label htmlFor="company-phone" className={labelClass}>Teléfono</label><input id="company-phone" type="tel" inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={field} /></div>
         </form>
+        {/* The logo saves on its own, so it is available once the company exists. */}
+        {editing ? <div className="mt-5"><CompanyLogoField company={list.find(company => company.id === editing.id) || editing} /></div>
+          : <p className="mt-4 text-xs text-gray-500">Después de crear la empresa podrás subir su logo desde Editar.</p>}
       </Modal>
     </div>
   );

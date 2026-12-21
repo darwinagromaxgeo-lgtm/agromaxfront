@@ -4,7 +4,7 @@
 .billing-sheet-a4 { width: 794px; min-height: 1123px; padding: 44px 44px 32px; display: flex; flex-direction: column; }
 .billing-sheet-header { display: flex; justify-content: space-between; gap: 30px; align-items: flex-start; padding-bottom: 28px; border-bottom: 2px solid #15803d; }
 .billing-sheet-brand { max-width: 360px; }
-.billing-sheet .billing-sheet-logo { width: 225px; height: auto; margin: 0 0 23px; }
+.billing-sheet .billing-sheet-logo { width: 225px; height: auto; max-height: 90px; object-fit: contain; object-position: left center; margin: 0 0 23px; }
 .billing-sheet h3 { font-size: 19px; font-weight: 700; margin-bottom: 5px; }
 .billing-sheet-brand p { color: #647168; font-size: 12px; }
 .billing-sheet-brand .billing-sheet-ruc { color: #263a2d; font-weight: 700; margin-bottom: 5px; }
@@ -42,7 +42,9 @@
 .billing-sheet-ticket { width: 302px; min-height: 0; padding: 8px 14px 12px; font-size: 14px; line-height: 1.35; color: #000; font-weight: 700; font-variant-numeric: tabular-nums; }
 .billing-sheet.billing-sheet-ticket * { color: #000; font-weight: 700; }
 .billing-sheet-ticket .billing-sheet-header { display: block; text-align: center; border: 0; padding-bottom: 6px; }
-.billing-sheet-ticket .billing-sheet-logo { width: 180px; margin: 0 auto 5px; filter: grayscale(1) brightness(0); }
+.billing-sheet-ticket .billing-sheet-logo { width: 180px; max-height: 80px; object-position: center; margin: 0 auto 5px; filter: grayscale(1) brightness(0); }
+/* A company's own logo keeps its shapes on thermal paper: grey, not a solid black silhouette. */
+.billing-sheet-ticket .billing-sheet-logo[data-custom-logo] { filter: grayscale(1) contrast(1.15); }
 .billing-sheet-ticket h3 { font-size: 16px; margin-bottom: 3px; }
 .billing-sheet-ticket .billing-sheet-brand p { font-size: 12px; }
 .billing-sheet-ticket .billing-sheet-brand .billing-sheet-ruc { font-size: 13px; margin-bottom: 3px; }
@@ -75,7 +77,7 @@
 /* Internal sale notes: the A4 layout mirrors the commercial PDF. */
 .sale-note-paper { width: 794px; min-height: 1123px; padding: 34px 34px 26px; display: flex; flex-direction: column; font-size: 11px; line-height: 1.4; color: #111827; }
 .sale-note-header { display: grid; grid-template-columns: 170px minmax(0, 1fr) 230px; gap: 14px; align-items: start; margin-bottom: 25px; }
-.sale-note-paper .sale-note-logo { width: 165px; margin-top: 12px; }
+.sale-note-paper .sale-note-logo { width: 165px; max-height: 88px; object-fit: contain; object-position: left center; margin-top: 12px; }
 .sale-note-company { padding-top: 8px; }
 .sale-note-company h3 { font-size: 19px; margin-bottom: 8px; line-height: 1.2; }
 .sale-note-company p { font-size: 11px; margin-bottom: 4px; }

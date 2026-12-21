@@ -1,4 +1,4 @@
-import { BrandLogo } from '../../../shared/components/BrandLogo';
+import { CompanyLogo } from '../../../shared/components/CompanyLogo';
 import { commercialPaymentTotals } from '../../../shared/branding/commercialDocumentPdf';
 import { SaleNotePaper } from './SaleNotePaper';
 import type { BillingPrintDocument } from '../utils/printTypes';
@@ -13,7 +13,7 @@ export function BillingDocumentPaper({ document, format, options = {} }: {
   if (document.documentType === 'NOTA_VENTA' && !ticket && !options.example && !options.simulation) return <SaleNotePaper document={document} />;
   return <article className={`billing-sheet ${ticket ? 'billing-sheet-ticket' : 'billing-sheet-a4'}`} aria-label={`${ticket ? 'Ticket de 80 mm' : 'Hoja A4'}: ${view.title}`}>
     <header className="billing-sheet-header">
-      <div className="billing-sheet-brand"><BrandLogo variant="compact" className="billing-sheet-logo" /><h3>{document.issuer.name}</h3><p className="billing-sheet-ruc">{view.issuerIdentity}</p><p>{view.issuerAddress}</p></div>
+      <div className="billing-sheet-brand"><CompanyLogo companyId={document.companyId} ruc={document.issuer.documentNumber} name={document.issuer.name} className="billing-sheet-logo" /><h3>{document.issuer.name}</h3><p className="billing-sheet-ruc">{view.issuerIdentity}</p><p>{view.issuerAddress}</p></div>
       <div className="billing-sheet-reference"><p>{view.title}</p><strong>{view.reference}</strong><span>{view.label}</span></div>
     </header>
     <section className="billing-sheet-customer">

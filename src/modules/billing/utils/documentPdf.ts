@@ -3,6 +3,7 @@ import pdfMake from 'pdfmake/build/pdfmake';
 import pdfFonts from 'pdfmake/build/vfs_fonts';
 import logo from '../../../shared/branding/logoData';
 import { pdfBrandFooter } from '../../../shared/branding/pdfBrand';
+import { companyLogo } from '../../../shared/branding/companyLogos';
 import type { BillingPrintDocument } from './printTypes';
 import { billingMoney, billingPresentation, billingQuantity, type BillingPreviewOptions, type BillingPrintFormat } from './documentPresentation';
 
@@ -37,7 +38,7 @@ export function buildBillingPrintDefinition(document: BillingPrintDocument, form
     ...(!ticket ? { footer: (page: number, pages: number) => pdfBrandFooter(page, pages, 36) } : {}),
     content: [
       { columns: [{ width: '*', stack: [
-        { image: logo, width: ticket ? 135 : 175, alignment: ticket ? 'center' : 'left', margin: [0, 0, 0, ticket ? 4 : 13] },
+        { image: companyLogo({ id: document.companyId, ruc: document.issuer.documentNumber }) || logo, fit: ticket ? [135, 60] : [175, 70], alignment: ticket ? 'center' : 'left', margin: [0, 0, 0, ticket ? 4 : 13] },
         { text: document.issuer.name, bold: true, fontSize: ticket ? 12 : 14, alignment: ticket ? 'center' : 'left' },
         { text: view.issuerIdentity, alignment: ticket ? 'center' : 'left', margin: ticket ? [0, 2, 0, 2] : [0, 4, 0, 4] },
         { text: view.issuerAddress, fontSize: ticket ? 9 : 8, alignment: ticket ? 'center' : 'left' },

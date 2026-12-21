@@ -1,5 +1,6 @@
 import logo from './logoData';
 import { pdfBrandFooter } from './pdfBrand';
+import { companyLogo } from './companyLogos';
 import { numberToWords } from '../../modules/quotes/utils/numberToWords';
 import type { Company, CompanyBankAccount } from '../types';
 
@@ -69,7 +70,7 @@ export function buildCommercialDocument(params: CommercialDocumentParams): any {
     ...(params.cancelled ? { watermark: { text: 'ANULADA', color: '#dc2626', opacity: .12, bold: true } } : {}),
     content: [
       { columns: [
-        { width: 132, image: logo, fit: [132, 70], margin: [0, 12, 0, 0] },
+        { width: 132, image: companyLogo({ ruc: company?.ruc }) || logo, fit: [132, 70], margin: [0, 12, 0, 0] },
         { width: '*', stack: [
           { text: company?.name || 'AGROMAX', fontSize: 15, bold: true, margin: [0, 5, 0, 6] },
           ...(company?.address ? [{ text: `Dirección : ${company.address}`, margin: [0, 0, 0, 4] }] : []),

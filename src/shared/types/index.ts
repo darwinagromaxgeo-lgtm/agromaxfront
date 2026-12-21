@@ -7,7 +7,7 @@ export interface ProductCatalogImport { previousNames?: string[]; deduplication?
 export interface Product { id: string; name: string; presentation?: string; description?: string; categoryId: string; unit: string; activeIngredient?: string; activeIngredients?: ProductActiveIngredient[]; taxType?: string; billingEnabled?: boolean; catalogStatus?: 'READY' | 'PENDING_REVIEW'; catalogImport?: ProductCatalogImport; prices: ProductPrice[]; tracksLot?: boolean; isActive: boolean; minSalePrice?: number; minMarginPercent?: number; location?: string; locations?: string[]; supplier?: string; control?: string; cultivo?: string; dosis?: string; imageUrl?: string; createdAt: string; updatedAt?: string; }
 export interface ProductPrice { priceTierId: string; companyId?: string; branchId?: string; price: number; }
 export interface CompanyBankAccount { type?: 'BANK' | 'YAPE' | 'PLIN'; bank: string; currency: 'PEN' | 'USD'; accountNumber: string; cci?: string; holder: string; isActive: boolean; }
-export interface Company { id: string; name: string; ruc: string; address?: string; phone?: string; bankAccounts?: CompanyBankAccount[]; bankAccountsRevision?: number; isActive: boolean; }
+export interface Company { id: string; name: string; ruc: string; address?: string; phone?: string; bankAccounts?: CompanyBankAccount[]; bankAccountsRevision?: number; isActive: boolean; logoUpdatedAt?: string; }
 export interface PriceTier { id: string; name: string; description?: string; priority: number; isActive: boolean; }
 export interface Stock { id: string; productId: string; companyId: string; branchId?: string; quantity: number; lastUpdated: string; }
 export interface BranchAvailabilityPrice { priceTierId: string; price: number; }

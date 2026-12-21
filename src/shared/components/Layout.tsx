@@ -7,15 +7,19 @@ import {
   Package, ShoppingCart, TrendingUp, TrendingDown, Users, Building2, Layers, ArrowLeftRight,
   LogOut, X, Wallet, CreditCard, BarChart3, FolderTree, Shield,
   ClipboardList, FileText, Bell, AlertTriangle, Clock, ScanLine, Ruler, ScrollText, Receipt, LayoutGrid,
-  PackageSearch, Landmark, Truck, GitBranch,
+  PackageSearch, Landmark, Truck, GitBranch, PanelLeftClose, PanelLeftOpen,
 } from 'lucide-react';
 import type { AccountPayable } from '../types';
 import { BranchSelector } from './BranchSelector';
 import { BrandLogo } from './BrandLogo';
+import { primaryCompanyLogo } from '../branding/companyLogos';
+import { useCompanyLogoRevision, useCompanyLogoSync } from '../branding/useCompanyLogos';
 import { ConfirmDialog } from './ConfirmDialog';
 import { accessRole, canAccessView, effectiveHome, isAccountingReadOnly, roleLabel } from '../utils/accessPolicy';
 import { useDialogBehavior } from '../hooks/useDialogBehavior';
 import { unsavedChangesMessages } from '../hooks/useUnsavedChanges';
+
+const SIDEBAR_KEY = 'agromax.sidebarCollapsed';
 
 type NavItem = { path: string; label: string; icon: any; roles?: string[] };
 type NavSection = { label: string; items: NavItem[] };
@@ -102,6 +106,12 @@ export function Layout() {
   const navigate = useNavigate();
   const [bellOpen, setBellOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  // Desktop sidebar can be folded to icons; the choice is remembered on this device.
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === '1');
+  const toggleSidebar = () => setCollapsed(current => { const next = !current; localStorage.setItem(SIDEBAR_KEY, next ? '1' : '0'); return next; });
+  useCompanyLogoSync(!!user);
+  useCompanyLogoRevision();
+  const brand = primaryCompanyLogo();
   const [logoutOpen, setLogoutOpen] = useState(false);
   const bellRef = useRef<HTMLDivElement>(null);
   const bellButtonRef = useRef<HTMLButtonElement>(null);
@@ -215,19 +225,24 @@ export function Layout() {
   return (
     <div className="min-h-screen flex bg-surface">
       {/* Desktop sidebar. Phones and tablets navigate with the bottom bar and the "Más" sheet. */}
-      <aside className="hidden lg:flex sticky top-0 h-screen w-64 flex-shrink-0 flex-col border-r border-gray-200 bg-white">
-        <div className="flex items-center h-16 px-5 border-b border-gray-100">
-          <Link to={home} aria-label="Agromax — Inicio">
-            <BrandLogo variant="compact" decorative className="h-11 w-auto max-w-[180px]" />
-          </Link>
+      <aside className={`hidden lg:flex sticky top-0 h-screen flex-shrink-0 flex-col border-r border-gray-200 bg-white transition-[width] duration-200 ${collapsed ? 'w-[72px]' : 'w-64'}`}>
+        <div className={`flex items-center h-16 border-b border-gray-100 ${collapsed ? 'justify-center px-2' : 'justify-between gap-2 pl-5 pr-3'}`}>
+          {!collapsed && <Link to={home} aria-label={`${brand?.name || 'Agromax'} — Inicio`} className="min-w-0">
+            {brand ? <img src={brand.logo} alt="" draggable={false} className="block h-11 w-auto max-w-[170px] object-contain" />
+              : <BrandLogo variant="compact" decorative className="h-11 w-auto max-w-[170px]" />}
+          </Link>}
+          <button type="button" onClick={toggleSidebar} aria-label={collapsed ? 'Expandir menú' : 'Contraer menú'} aria-expanded={!collapsed} title={collapsed ? 'Expandir menú' : 'Contraer menú'}
+            className="shrink-0 rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40">
+            {collapsed ? <PanelLeftOpen size={20} aria-hidden="true" /> : <PanelLeftClose size={20} aria-hidden="true" />}
+          </button>
         </div>
 
-        <nav aria-label="Navegación principal" className="flex-1 overflow-y-auto scrollbar-thin px-3 py-4 space-y-5">
-          {visibleSections.map((section) => (
+        <nav aria-label="Navegación principal" className={`flex-1 overflow-y-auto overflow-x-hidden scrollbar-thin py-4 ${collapsed ? 'px-2 space-y-3' : 'px-3 space-y-5'}`}>
+          {visibleSections.map((section, sectionIndex) => (
             <div key={section.label}>
-              <div className="px-3 mb-2 text-[11px] font-semibold tracking-wider text-gray-400">
-                {section.label}
-              </div>
+              {collapsed
+                ? <><span className="sr-only">{section.label}</span>{sectionIndex > 0 && <div aria-hidden="true" className="mx-2 mb-3 border-t border-gray-100" />}</>
+                : <div className="px-3 mb-2 text-[11px] font-semibold tracking-wider text-gray-400">{section.label}</div>}
               <div className="space-y-0.5">
                 {section.items.map((item) => {
                   const Icon = item.icon;
@@ -237,14 +252,17 @@ export function Layout() {
                       key={item.path}
                       to={item.path}
                       aria-current={isActive ? 'page' : undefined}
-                      className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                      title={collapsed ? item.label : undefined}
+                      className={`flex items-center rounded-lg text-sm font-medium transition-colors ${
+                        collapsed ? 'h-10 justify-center' : 'gap-3 px-3 py-2'
+                      } ${
                         isActive
                           ? 'bg-primary-600 text-white shadow-sm'
                           : 'text-gray-600 hover:bg-gray-100'
                       }`}
                     >
-                      <Icon size={18} aria-hidden="true" />
-                      {item.label}
+                      <Icon size={collapsed ? 20 : 18} aria-hidden="true" />
+                      <span className={collapsed ? 'sr-only' : undefined}>{item.label}</span>
                     </Link>
                   );
                 })}
@@ -254,16 +272,17 @@ export function Layout() {
         </nav>
 
         <div className="border-t border-gray-100 p-3">
-          <div className="flex items-center gap-3 px-2 py-2">
-            <div className="w-9 h-9 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-semibold text-sm" aria-hidden="true">
+          <div className={`flex items-center ${collapsed ? 'flex-col gap-2' : 'gap-3 px-2 py-2'}`}>
+            <div className="w-9 h-9 shrink-0 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-semibold text-sm"
+              title={collapsed ? `${user?.fullName || user?.username} · ${roleLabel(user?.role)}` : undefined} aria-hidden="true">
               {userInitials}
             </div>
-            <div className="flex-1 min-w-0">
+            {!collapsed && <div className="flex-1 min-w-0">
               <div className="text-sm font-medium text-gray-800 truncate">
                 {user?.fullName || user?.username}
               </div>
               <div className="text-xs text-gray-500 truncate">{roleLabel(user?.role)}</div>
-            </div>
+            </div>}
             <button
               type="button"
               onClick={requestLogout}
@@ -280,8 +299,9 @@ export function Layout() {
       <div className="flex-1 flex flex-col min-h-screen min-w-0">
         <header className="box-content h-16 pt-[env(safe-area-inset-top)] bg-primary-600 flex items-center justify-between gap-3 px-4 lg:px-6">
           <Link to={home} className="lg:hidden flex shrink-0 items-center gap-2" aria-label="Agromax — Inicio">
-            <BrandLogo variant="icon" decorative className="h-9 w-9 rounded-lg" />
-            <span className="hidden sm:inline text-sm font-bold text-white">Agromax</span>
+            {brand
+              ? <span className="flex h-9 max-w-[120px] items-center rounded-lg bg-white px-1.5"><img src={brand.logo} alt="" draggable={false} className="block h-7 w-auto max-w-full object-contain" /></span>
+              : <><BrandLogo variant="icon" decorative className="h-9 w-9 rounded-lg" /><span className="hidden sm:inline text-sm font-bold text-white">Agromax</span></>}
           </Link>
 
           <div className="flex min-w-0 flex-1 justify-end items-center gap-2 sm:gap-3">

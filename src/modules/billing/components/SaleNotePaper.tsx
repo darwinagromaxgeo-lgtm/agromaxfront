@@ -1,4 +1,4 @@
-import { BrandLogo } from '../../../shared/components/BrandLogo';
+import { CompanyLogo } from '../../../shared/components/CompanyLogo';
 import { commercialPaymentTotals } from '../../../shared/branding/commercialDocumentPdf';
 import { numberToWords } from '../../quotes/utils/numberToWords';
 import { billingMoney, billingQuantity } from '../utils/documentPresentation';
@@ -13,7 +13,7 @@ export function SaleNotePaper({ document }: { document: SaleNotePrintDocument })
   const date = new Date(document.saleDate).toLocaleDateString('es-PE', { timeZone: 'America/Lima', day: '2-digit', month: '2-digit', year: 'numeric' });
   return <article className="billing-sheet sale-note-paper" aria-label="Hoja A4: NOTA DE VENTA">
     <header className="sale-note-header">
-      <BrandLogo variant="compact" className="sale-note-logo" />
+      <CompanyLogo companyId={document.companyId} ruc={document.issuer.documentNumber} name={document.issuer.name} className="sale-note-logo" />
       <div className="sale-note-company"><h3>{document.issuer.name}</h3>{document.issuer.address && <p>Dirección: {document.issuer.address}</p>}{document.issuerPhone && <p>Teléfono: {document.issuerPhone}</p>}</div>
       <div className="sale-note-reference"><p>R.U.C. {document.issuer.documentNumber || '—'}</p><h2>NOTA DE VENTA</h2><strong>{document.internalReference}</strong></div>
     </header>

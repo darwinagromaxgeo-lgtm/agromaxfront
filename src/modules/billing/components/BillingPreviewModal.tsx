@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Download, FileText, Loader2, Printer, ReceiptText, X } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { BrandLogo } from '../../../shared/components/BrandLogo';
+import { CompanyLogo } from '../../../shared/components/CompanyLogo';
 import type { BillingPrintDocument, BillingPrintDocumentType } from '../utils/printTypes';
 import { billingMoney, billingPresentation, type BillingPreviewOptions, type BillingPrintFormat } from '../utils/documentPresentation';
 import { BillingDocumentPaper } from './BillingDocumentPaper';
@@ -81,7 +81,7 @@ export function BillingPreviewModal({ isOpen, onClose, document: invoice, exampl
     <div className="absolute inset-0 bg-slate-950/55 backdrop-blur-sm" onClick={onClose} />
     <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId} className="relative flex max-h-[95vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
       <header className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-100 px-4 py-4 sm:px-6">
-        <div className="flex min-w-0 items-center gap-4"><BrandLogo className="hidden w-32 border-r border-slate-200 pr-4 sm:block" /><div><h2 id={titleId} className="text-base font-bold text-slate-900 sm:text-lg">Vista previa del comprobante</h2><p className="mt-0.5 text-xs text-slate-500">{example ? 'Ejemplo de formatos' : view.reference} · {billingMoney(invoice.total)}</p></div></div>
+        <div className="flex min-w-0 items-center gap-4"><CompanyLogo companyId={invoice.companyId} ruc={invoice.issuer.documentNumber} name={invoice.issuer.name} className="hidden h-10 w-32 border-r border-slate-200 pr-4 sm:block" /><div><h2 id={titleId} className="text-base font-bold text-slate-900 sm:text-lg">Vista previa del comprobante</h2><p className="mt-0.5 text-xs text-slate-500">{example ? 'Ejemplo de formatos' : view.reference} · {billingMoney(invoice.total)}</p></div></div>
         <button onClick={onClose} aria-label="Cerrar vista previa" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 focus-visible:outline-primary-600"><X size={20} /></button>
       </header>
       <div className="overflow-y-auto">
