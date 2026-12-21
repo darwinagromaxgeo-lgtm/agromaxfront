@@ -13,6 +13,7 @@ import { ExportClientStatementButton } from '../../credits/components/ExportClie
 import toast from 'react-hot-toast';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { ClientRemovalDialog, type ClientRemovalMode } from '../components/ClientRemovalDialog';
+import { UbigeoPicker, useUbigeos } from '../../../shared/components/UbigeoPicker';
 
 export function ClientsPage() {
   const { selectedBranch, user } = useAuth();
@@ -33,13 +34,19 @@ export function ClientsPage() {
   const rucLookup = useRucLookup();
 
   const [docType, setDocType] = useState<'DNI' | 'RUC'>('DNI');
-  const [form, setForm] = useState({ name: '', documentNumber: '', phone: '', email: '', address: '', isActive: true });
+  const emptyForm = { name: '', documentNumber: '', phone: '', email: '', address: '', ubigeo: '', hamlet: '', creditLimit: '', isActive: true };
+  const [form, setForm] = useState(emptyForm);
+  const ubigeos = useUbigeos();
+  const placeOf = (client: Client) => {
+    const row = client.ubigeo ? ubigeos.find((item) => item[0] === client.ubigeo) : undefined;
+    return [client.hamlet, row && `${row[3]} · ${row[2]}`].filter(Boolean).join(' · ');
+  };
   const [lookupLoading, setLookupLoading] = useState(false);
 
   const openCreate = () => {
     setEditing(null);
     setDocType('DNI');
-    setForm({ name: '', documentNumber: '', phone: '', email: '', address: '', isActive: true });
+    setForm(emptyForm);
     setShowModal(true);
   };
 
@@ -47,7 +54,7 @@ export function ClientsPage() {
     setEditing(client);
     const dn = client.documentNumber || '';
     setDocType(dn.length === 11 ? 'RUC' : 'DNI');
-    setForm({ name: client.name, documentNumber: dn, phone: client.phone || '', email: client.email || '', address: client.address || '', isActive: client.isActive !== false });
+    setForm({ name: client.name, documentNumber: dn, phone: client.phone || '', email: client.email || '', address: client.address || '', ubigeo: client.ubigeo || '', hamlet: client.hamlet || '', creditLimit: client.creditLimit ? String(client.creditLimit) : '', isActive: client.isActive !== false });
     setShowModal(true);
   };
 
@@ -81,7 +88,8 @@ export function ClientsPage() {
         toast.success('Datos encontrados en RENIEC');
       } else {
         const result = await rucLookup.mutateAsync(numero);
-        setForm(prev => ({ ...prev, name: result.razonSocial, address: result.direccion || prev.address }));
+        // SUNAT también trae el distrito del domicilio fiscal.
+        setForm(prev => ({ ...prev, name: result.razonSocial, address: result.direccion || prev.address, ubigeo: result.ubigeo || prev.ubigeo }));
         toast.success('Datos encontrados en SUNAT');
       }
     } catch {
@@ -93,12 +101,16 @@ export function ClientsPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { isActive, ...fields } = form;
+    const { isActive, creditLimit: limitText, ...fields } = form;
     const trimmed = Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, value.trim()]));
+    const creditLimit = Math.round((Number(limitText.replace(',', '.')) || 0) * 100) / 100;
+    if (creditLimit < 0) { toast.error('El límite de crédito no puede ser negativo'); return; }
+    // Solo el administrador asigna el límite; para los demás no se envía.
+    const limit = isAdmin ? { creditLimit } : {};
     try {
       // Al editar se envían los campos vacíos para poder borrarlos; al crear se omiten.
-      if (editing) await updateClient.mutateAsync({ id: editing.id, data: { ...trimmed, isActive } });
-      else await createClient.mutateAsync(Object.fromEntries(Object.entries(trimmed).filter(([, value]) => value !== '')));
+      if (editing) await updateClient.mutateAsync({ id: editing.id, data: { ...trimmed, ...limit, isActive } });
+      else await createClient.mutateAsync({ ...Object.fromEntries(Object.entries(trimmed).filter(([, value]) => value !== '')), ...(isAdmin && creditLimit > 0 ? { creditLimit } : {}) });
       setShowModal(false);
     } catch { /* el hook ya muestra el error */ }
   };
@@ -113,7 +125,7 @@ export function ClientsPage() {
   const total = data?.total || 0;
 
   const columns = [
-    { key: 'name', header: 'Nombre', render: (item: Client) => <div className="whitespace-normal break-words max-w-[18rem]">{item.name}</div> },
+    { key: 'name', header: 'Nombre', render: (item: Client) => <div className="whitespace-normal break-words max-w-[18rem]">{item.name}{placeOf(item) && <div className="text-xs text-gray-500">{placeOf(item)}</div>}{item.creditLimit ? <div className="mt-0.5 text-xs font-medium text-orange-700">Límite de crédito S/ {item.creditLimit.toFixed(2)}</div> : null}</div> },
     { key: 'documentNumber', header: 'DNI/RUC' },
     { key: 'phone', header: 'Teléfono' },
     { key: 'email', header: 'Email', render: (item: Client) => <div className="whitespace-normal break-all max-w-[14rem]">{item.email}</div> },
@@ -171,6 +183,8 @@ export function ClientsPage() {
               {client.phone && <span>Tel: <span className="text-gray-700">{client.phone}</span></span>}
               {client.email && <span className="truncate max-w-[180px]">{client.email}</span>}
               {client.address && <span className="truncate max-w-[200px]">{client.address}</span>}
+              {placeOf(client) && <span className="truncate max-w-[220px]">{placeOf(client)}</span>}
+              {client.creditLimit ? <span className="font-medium text-orange-700">Límite S/ {client.creditLimit.toFixed(2)}</span> : null}
             </div>
             <div className="flex gap-2">
               {canViewCreditStatements && <ExportClientStatementButton client={client} variant="icon" />}
@@ -241,6 +255,15 @@ export function ClientsPage() {
             <div><label className="block text-sm font-medium text-gray-700 mb-1">Email</label><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="w-full px-3 py-2 border rounded-lg" /></div>
           </div>
           <div><label className="block text-sm font-medium text-gray-700 mb-1">Dirección</label><input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className="w-full px-3 py-2 border rounded-lg" /></div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div><label htmlFor="client-ubigeo" className="block text-sm font-medium text-gray-700 mb-1">Distrito</label><UbigeoPicker id="client-ubigeo" value={form.ubigeo} onChange={(code) => setForm({ ...form, ubigeo: code })} placeholder="Busca el distrito" /></div>
+            <div><label htmlFor="client-hamlet" className="block text-sm font-medium text-gray-700 mb-1">Caserío / centro poblado</label><input id="client-hamlet" value={form.hamlet} onChange={(e) => setForm({ ...form, hamlet: e.target.value })} maxLength={120} placeholder="Opcional" className="w-full px-3 py-2 border rounded-lg" /></div>
+          </div>
+          <div>
+            <label htmlFor="client-credit-limit" className="block text-sm font-medium text-gray-700 mb-1">Límite de crédito (S/)</label>
+            <input id="client-credit-limit" type="number" inputMode="decimal" min="0" step="0.01" value={form.creditLimit} disabled={!isAdmin} onChange={(e) => setForm({ ...form, creditLimit: e.target.value })} placeholder="Sin límite" className="w-full px-3 py-2 border rounded-lg disabled:bg-gray-50 disabled:text-gray-500" />
+            <p className="mt-1 text-xs text-gray-500">{isAdmin ? 'Deuda máxima que puede tener. Vacío o 0 = sin límite. El POS no deja vender al crédito por encima.' : 'Solo un administrador puede cambiar el límite de crédito.'}</p>
+          </div>
           {editing && (
             <label className="flex items-start gap-3 rounded-lg border border-gray-200 p-3">
               <input type="checkbox" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} className="mt-0.5 h-4 w-4 accent-primary-600" />

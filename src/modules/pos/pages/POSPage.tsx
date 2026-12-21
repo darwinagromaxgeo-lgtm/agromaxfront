@@ -867,6 +867,13 @@ export function POSPage() {
   const selectedCheckoutClient = clients.find(client => client.id === clientId);
   const openAccounts = ((openCredits as CreditAccount[] | undefined) || []).filter(account => account.status !== 'PAID' && account.status !== 'CANCELLED');
   const clientDebt = clientId && openCredits ? { pending: openAccounts.reduce((sum, account) => sum + account.pendingAmount, 0), accounts: openAccounts.length } : undefined;
+  // Límite de crédito del cliente (el servidor también lo valida).
+  const creditLimitValue = selectedCheckoutClient?.creditLimit || 0;
+  const creditLimit = isCredit && creditLimitValue > 0 && clientDebt ? (() => {
+    const cents = (value: number) => Math.round(value * 100);
+    const available = Math.max(0, cents(creditLimitValue) - cents(clientDebt.pending)) / 100;
+    return { limit: creditLimitValue, available, exceeded: cents(clientDebt.pending) + cents(creditPayment.pending) > cents(creditLimitValue) };
+  })() : undefined;
   const recipientError = voucherType !== 'NONE' ? recipientFormError(recipient, total) : undefined;
   /** What row `index` must cover once the other rows are counted. */
   const rowDue = (index: number) => Math.max(0, Math.round(total * 100) - splitPayments.reduce((sum, row, i) => i === index ? sum : sum + Math.round((row.amount || 0) * 100), 0)) / 100;
@@ -882,7 +889,7 @@ export function POSPage() {
     if (!next) return;
     setSplitPayments(current => rebalanceCash([...current, { paymentMethodId: next.id, amount: isCashLikeMethod(next.id) ? 0 : Math.max(0, paymentState.missing || 0) }]));
   };
-  const confirmDisabled = checkoutBusy || showNewClient || (isCredit ? (!clientId || !!creditPayment.error || creditNameMissing) : !paymentState.ok)
+  const confirmDisabled = checkoutBusy || showNewClient || (isCredit ? (!clientId || !!creditPayment.error || creditNameMissing || !!creditLimit?.exceeded) : !paymentState.ok)
     || (voucherType !== 'NONE' && (!!productBillingError || !!recipientFormError(recipient, total) || (!isCredit && !fiscalReady)));
   const checkoutRef = useRef<HTMLDivElement>(null);
   const cashInputRef = useRef<HTMLInputElement>(null);
@@ -1989,6 +1996,11 @@ export function POSPage() {
                     <div className="flex justify-between py-1 text-gray-700"><span>Abono inicial</span><span>− S/ {creditPayment.deposit.toFixed(2)}</span></div>
                     <div className="mt-1.5 flex items-baseline justify-between border-t border-dashed border-gray-300 pt-2.5"><span className="text-xs font-bold tracking-wider text-gray-500">QUEDA A CRÉDITO</span><strong className="text-3xl font-extrabold tracking-tight text-orange-600">S/ {creditPayment.pending.toFixed(2)}</strong></div>
                     {selectedCredit && <div className="mt-2 flex justify-between gap-2 border-t border-gray-100 pt-2 text-xs"><span className="text-gray-600">Deuda de “{selectedCredit.name || 'la cuenta'}”</span><span className="font-bold text-orange-700">S/ {selectedCredit.pendingAmount.toFixed(2)} → S/ {(selectedCredit.pendingAmount + creditPayment.pending).toFixed(2)}</span></div>}
+                    {creditLimit && <div className={`mt-2 rounded-lg px-3 py-2 text-xs ${creditLimit.exceeded ? 'bg-red-50 text-red-800' : 'bg-gray-50 text-gray-600'}`} role={creditLimit.exceeded ? 'alert' : undefined}>
+                      <div className="flex justify-between gap-2"><span>Límite de crédito</span><span className="font-semibold">S/ {creditLimit.limit.toFixed(2)}</span></div>
+                      <div className="flex justify-between gap-2"><span>Disponible</span><span className={`font-bold ${creditLimit.exceeded ? 'text-red-700' : 'text-primary-700'}`}>S/ {creditLimit.available.toFixed(2)}</span></div>
+                      {creditLimit.exceeded && <p className="mt-1 font-semibold">Esta venta supera el límite. Pide un abono inicial mayor o que un administrador amplíe el límite.</p>}
+                    </div>}
                   </>}
                 </div>
               </section>
@@ -2015,6 +2027,7 @@ export function POSPage() {
                 <p className="min-w-0 flex-1 text-sm text-gray-600" role="status">{recipientError && (isCredit || fiscalReady) ? <span className="text-amber-700">{recipientError}</span> : isCredit
                   ? (!clientId ? <span className="text-orange-700">Elige el cliente para registrar el crédito</span>
                     : creditNameMissing ? <span className="text-orange-700">Falta el nombre de la cuenta de crédito</span>
+                    : creditLimit?.exceeded ? <span className="text-red-700">Supera el límite de crédito: disponible S/ {creditLimit.available.toFixed(2)}</span>
                     : <>{creditPayment.deposit > 0 ? <>Abono <strong className="text-gray-900">S/ {creditPayment.deposit.toFixed(2)}</strong> · </> : null}Saldo <strong className="text-orange-600">S/ {creditPayment.pending.toFixed(2)}</strong></>)
                   : <>{paymentState.received !== undefined && <>Recibido <strong className="text-gray-900">S/ {paymentState.received.toFixed(2)}</strong> · </>}<strong className={paymentState.tone === 'change' ? 'text-blue-700' : paymentState.tone === 'complete' ? 'text-green-700' : paymentState.tone === 'missing' ? 'text-orange-700' : 'text-red-700'}>{paymentState.text}</strong></>}</p>
                 <button

@@ -68,7 +68,7 @@ export interface StockRequest {
   createdAt?: string;
   updatedAt?: string;
 }
-export interface Client { id: string; branchId: string; name: string; documentNumber?: string; phone?: string; email?: string; address?: string; isActive: boolean; }
+export interface Client { id: string; branchId: string; name: string; documentNumber?: string; phone?: string; email?: string; address?: string; /** Código de ubigeo del distrito (6 dígitos). */ ubigeo?: string; /** Caserío o centro poblado. */ hamlet?: string; /** Deuda máxima en soles; ausente = sin límite. */ creditLimit?: number; isActive: boolean; }
 
 export interface PaymentMethod { id: string; name: string; isActive: boolean; }
 export interface SalePayment { paymentMethodId: string; paymentMethodName: string; amount: number; }
