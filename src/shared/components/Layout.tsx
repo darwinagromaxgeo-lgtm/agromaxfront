@@ -7,7 +7,7 @@ import {
   Package, ShoppingCart, TrendingUp, TrendingDown, Users, Building2, Layers, ArrowLeftRight,
   LogOut, X, Wallet, CreditCard, BarChart3, FolderTree, Shield,
   ClipboardList, FileText, Bell, AlertTriangle, Clock, ScanLine, Ruler, ScrollText, Receipt, LayoutGrid,
-  PackageSearch, Landmark, Truck, GitBranch, PanelLeftClose, PanelLeftOpen,
+  PackageSearch, Landmark, Truck, GitBranch, ChevronLeft, ChevronRight, Settings, ChevronDown,
 } from 'lucide-react';
 import type { AccountPayable } from '../types';
 import { BranchSelector } from './BranchSelector';
@@ -15,6 +15,7 @@ import { BrandLogo } from './BrandLogo';
 import { primaryCompanyLogo } from '../branding/companyLogos';
 import { useCompanyLogoRevision, useCompanyLogoSync } from '../branding/useCompanyLogos';
 import { ConfirmDialog } from './ConfirmDialog';
+import { HeaderMenu } from './HeaderMenu';
 import { accessRole, canAccessView, effectiveHome, isAccountingReadOnly, roleLabel } from '../utils/accessPolicy';
 import { useDialogBehavior } from '../hooks/useDialogBehavior';
 import { unsavedChangesMessages } from '../hooks/useUnsavedChanges';
@@ -22,7 +23,8 @@ import { unsavedChangesMessages } from '../hooks/useUnsavedChanges';
 const SIDEBAR_KEY = 'agromax.sidebarCollapsed';
 
 type NavItem = { path: string; label: string; icon: any; roles?: string[] };
-type NavSection = { label: string; items: NavItem[] };
+/** `settings` sections live in the gear menu of the top bar on desktop, so the sidebar fits a laptop screen without scrolling. */
+type NavSection = { label: string; items: NavItem[]; settings?: boolean };
 
 /** Mobile bottom bar per effective role. Its height is 4rem + the safe area: fixed page bars sit on top of it. */
 const BOTTOM_NAV: Record<string, NavItem[]> = {
@@ -60,6 +62,7 @@ const navSections: NavSection[] = [
       { path: '/purchases', label: 'Compras', icon: TrendingUp },
       { path: '/despatch-guides', label: 'Guías de remisión', icon: Truck, roles: ['ADMIN'] },
       { path: '/sales', label: 'Ventas', icon: ShoppingCart },
+      { path: '/clients', label: 'Clientes', icon: Users },
       { path: '/stock', label: 'Stock', icon: ArrowLeftRight },
       { path: '/stock-requests', label: 'Entre Sucursales', icon: PackageSearch },
       { path: '/kardex', label: 'Kardex', icon: ClipboardList },
@@ -77,8 +80,8 @@ const navSections: NavSection[] = [
   },
   {
     label: 'CATÁLOGO',
+    settings: true,
     items: [
-      { path: '/clients', label: 'Clientes', icon: Users },
       { path: '/categories', label: 'Categorías', icon: FolderTree },
       { path: '/units', label: 'Unidades de Medida', icon: Ruler },
       { path: '/price-tiers', label: 'Rangos de Precio', icon: Layers, roles: ['ADMIN'] },
@@ -86,6 +89,7 @@ const navSections: NavSection[] = [
   },
   {
     label: 'CONFIGURACIÓN',
+    settings: true,
     items: [
       { path: '/admin', label: 'Panel Administrativo', icon: LayoutGrid, roles: ['ADMIN'] },
       { path: '/companies', label: 'Empresas', icon: Building2, roles: ['ADMIN'] },
@@ -214,6 +218,9 @@ export function Layout() {
     }))
     .filter((section) => section.items.length > 0);
   const isActivePath = (path: string) => location.pathname === path || location.pathname.startsWith(path + '/');
+  const sidebarSections = visibleSections.filter((section) => !section.settings);
+  const settingsSections = visibleSections.filter((section) => section.settings);
+  const settingsActive = settingsSections.some((section) => section.items.some((item) => isActivePath(item.path)));
   const bottomPaths = new Set(bottomNav.map((item) => item.path));
   const remainingSections = visibleSections
     .map((section) => ({ ...section, items: section.items.filter((item) => !bottomPaths.has(item.path)) }))
@@ -225,25 +232,31 @@ export function Layout() {
   return (
     <div className="min-h-screen flex bg-surface">
       {/* Desktop sidebar. Phones and tablets navigate with the bottom bar and the "Más" sheet. */}
-      <aside className={`hidden lg:flex sticky top-0 h-screen flex-shrink-0 flex-col border-r border-gray-200 bg-white transition-[width] duration-200 ${collapsed ? 'w-[72px]' : 'w-64'}`}>
-        <div className={`flex items-center h-16 border-b border-gray-100 ${collapsed ? 'justify-center px-2' : 'justify-between gap-2 pl-5 pr-3'}`}>
-          {!collapsed && <Link to={home} aria-label={`${brand?.name || 'Agromax'} — Inicio`} className="min-w-0">
-            {brand ? <img src={brand.logo} alt="" draggable={false} className="block h-11 w-auto max-w-[170px] object-contain" />
-              : <BrandLogo variant="compact" decorative className="h-11 w-auto max-w-[170px]" />}
-          </Link>}
-          <button type="button" onClick={toggleSidebar} aria-label={collapsed ? 'Expandir menú' : 'Contraer menú'} aria-expanded={!collapsed} title={collapsed ? 'Expandir menú' : 'Contraer menú'}
-            className="shrink-0 rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40">
-            {collapsed ? <PanelLeftOpen size={20} aria-hidden="true" /> : <PanelLeftClose size={20} aria-hidden="true" />}
-          </button>
+      <aside className={`z-30 hidden lg:flex sticky top-0 h-screen flex-shrink-0 flex-col border-r border-gray-200 bg-white transition-[width] duration-200 ${collapsed ? 'w-[72px]' : 'w-64'}`}>
+        <div className={`flex h-16 items-center border-b border-gray-100 ${collapsed ? 'justify-center px-2' : 'px-5'}`}>
+          <Link to={home} aria-label={`${brand?.name || 'Agromax'} — Inicio`} className="min-w-0">
+            {collapsed
+              ? (brand
+                ? <img src={brand.logo} alt="" draggable={false} className="block h-10 w-10 object-cover object-left" />
+                : <BrandLogo variant="icon" decorative className="h-10 w-10 rounded-lg" />)
+              : (brand
+                ? <img src={brand.logo} alt="" draggable={false} className="block h-11 w-auto max-w-[190px] object-contain" />
+                : <BrandLogo variant="compact" decorative className="h-11 w-auto max-w-[190px]" />)}
+          </Link>
         </div>
+        {/* Small tab on the sidebar edge: folds the menu to icons and back. */}
+        <button type="button" onClick={toggleSidebar} aria-label={collapsed ? 'Expandir menú' : 'Contraer menú'} aria-expanded={!collapsed} title={collapsed ? 'Expandir menú' : 'Contraer menú'}
+          className="absolute -right-3 top-[52px] flex h-6 w-6 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 shadow-sm transition-colors hover:border-primary-300 hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40">
+          {collapsed ? <ChevronRight size={14} strokeWidth={2.5} aria-hidden="true" /> : <ChevronLeft size={14} strokeWidth={2.5} aria-hidden="true" />}
+        </button>
 
-        <nav aria-label="Navegación principal" className={`flex-1 overflow-y-auto overflow-x-hidden scrollbar-thin py-4 ${collapsed ? 'px-2 space-y-3' : 'px-3 space-y-5'}`}>
-          {visibleSections.map((section, sectionIndex) => (
+        <nav aria-label="Navegación principal" className={`flex-1 overflow-y-auto overflow-x-hidden scrollbar-thin py-3 short:py-2 ${collapsed ? 'px-3 space-y-2 tiny:space-y-1.5' : 'px-3 space-y-4 short:space-y-2.5 tiny:space-y-2'}`}>
+          {sidebarSections.map((section, sectionIndex) => (
             <div key={section.label}>
               {collapsed
-                ? <><span className="sr-only">{section.label}</span>{sectionIndex > 0 && <div aria-hidden="true" className="mx-2 mb-3 border-t border-gray-100" />}</>
-                : <div className="px-3 mb-2 text-[11px] font-semibold tracking-wider text-gray-400">{section.label}</div>}
-              <div className="space-y-0.5">
+                ? <><span className="sr-only">{section.label}</span>{sectionIndex > 0 && <div aria-hidden="true" className="mx-2 mb-2 tiny:mb-1.5 border-t border-gray-100" />}</>
+                : sectionIndex > 0 && <div className="px-3 mb-1.5 short:mb-1 text-[11px] font-semibold tracking-wider text-gray-400">{section.label}</div>}
+              <div className="space-y-0.5 short:space-y-0">
                 {section.items.map((item) => {
                   const Icon = item.icon;
                   const isActive = isActivePath(item.path);
@@ -254,15 +267,15 @@ export function Layout() {
                       aria-current={isActive ? 'page' : undefined}
                       title={collapsed ? item.label : undefined}
                       className={`flex items-center rounded-lg text-sm font-medium transition-colors ${
-                        collapsed ? 'h-10 justify-center' : 'gap-3 px-3 py-2'
+                        collapsed ? 'h-9 short:h-8 tiny:h-[30px] justify-center' : 'gap-3 px-3 py-2 short:py-[5px] tiny:py-1'
                       } ${
                         isActive
                           ? 'bg-primary-600 text-white shadow-sm'
                           : 'text-gray-600 hover:bg-gray-100'
                       }`}
                     >
-                      <Icon size={collapsed ? 20 : 18} aria-hidden="true" />
-                      <span className={collapsed ? 'sr-only' : undefined}>{item.label}</span>
+                      <Icon size={18} aria-hidden="true" />
+                      <span className={collapsed ? 'sr-only' : 'truncate'}>{item.label}</span>
                     </Link>
                   );
                 })}
@@ -270,30 +283,6 @@ export function Layout() {
             </div>
           ))}
         </nav>
-
-        <div className="border-t border-gray-100 p-3">
-          <div className={`flex items-center ${collapsed ? 'flex-col gap-2' : 'gap-3 px-2 py-2'}`}>
-            <div className="w-9 h-9 shrink-0 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-semibold text-sm"
-              title={collapsed ? `${user?.fullName || user?.username} · ${roleLabel(user?.role)}` : undefined} aria-hidden="true">
-              {userInitials}
-            </div>
-            {!collapsed && <div className="flex-1 min-w-0">
-              <div className="text-sm font-medium text-gray-800 truncate">
-                {user?.fullName || user?.username}
-              </div>
-              <div className="text-xs text-gray-500 truncate">{roleLabel(user?.role)}</div>
-            </div>}
-            <button
-              type="button"
-              onClick={requestLogout}
-              title="Cerrar sesión"
-              aria-label="Cerrar sesión"
-              className="rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-600 transition-colors"
-            >
-              <LogOut size={18} />
-            </button>
-          </div>
-        </div>
       </aside>
 
       <div className="flex-1 flex flex-col min-h-screen min-w-0">
@@ -417,6 +406,60 @@ export function Layout() {
                 </div>
               )}
             </div>}
+
+            {settingsSections.length > 0 && (
+              <div className="hidden lg:block">
+                <HeaderMenu label="Configuración" active={settingsActive} buttonClassName="w-10" button={<Settings size={18} aria-hidden="true" />}>
+                  {(close) => (
+                    <div className="max-h-[calc(100vh-6rem)] overflow-y-auto py-2">
+                      {settingsSections.map((section) => (
+                        <div key={section.label} className="px-2 py-1">
+                          <div className="px-2 pb-1 text-[11px] font-semibold tracking-wider text-gray-400">{section.label}</div>
+                          {section.items.map((item) => {
+                            const Icon = item.icon;
+                            const isActive = isActivePath(item.path);
+                            return (
+                              <Link key={item.path} to={item.path} onClick={close} aria-current={isActive ? 'page' : undefined}
+                                className={`flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium transition-colors ${isActive ? 'bg-primary-50 text-primary-700' : 'text-gray-700 hover:bg-gray-100'}`}>
+                                <Icon size={17} aria-hidden="true" className={isActive ? 'text-primary-600' : 'text-gray-400'} />
+                                {item.label}
+                              </Link>
+                            );
+                          })}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </HeaderMenu>
+              </div>
+            )}
+
+            <div className="hidden lg:block">
+              <HeaderMenu label="Mi cuenta" buttonClassName="gap-2 pl-1 pr-2.5"
+                button={<>
+                  <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-sm font-semibold text-primary-700 ring-1 ring-primary-100">{userInitials}</span>
+                  <span className="hidden max-w-[140px] truncate text-sm font-medium xl:block">{user?.fullName || user?.username}</span>
+                  <ChevronDown size={15} aria-hidden="true" />
+                </>}>
+                {(close) => (
+                  <>
+                    <div className="flex items-center gap-3 border-b border-gray-100 px-4 py-3">
+                      <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-100 font-semibold text-primary-700">{userInitials}</span>
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-semibold text-gray-800">{user?.fullName || user?.username}</div>
+                        <div className="truncate text-xs text-gray-500">{roleLabel(user?.role)}{selectedBranch ? ` · ${selectedBranch.name}` : ''}</div>
+                      </div>
+                    </div>
+                    <div className="p-2">
+                      <button type="button" onClick={() => { close(); requestLogout(); }}
+                        className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-red-50 hover:text-red-600">
+                        <LogOut size={17} aria-hidden="true" /> Cerrar sesión
+                      </button>
+                    </div>
+                  </>
+                )}
+              </HeaderMenu>
+            </div>
           </div>
         </header>
 

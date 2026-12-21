@@ -3,6 +3,11 @@ export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
+      screens: {
+        // Laptop screens with little height (1366×768 and similar): denser sidebar so it fits without scrolling.
+        short: { raw: '(min-width: 1024px) and (max-height: 820px)' },
+        tiny: { raw: '(min-width: 1024px) and (max-height: 640px)' },
+      },
       colors: {
         primary: {
           50: '#f0fdf4',
