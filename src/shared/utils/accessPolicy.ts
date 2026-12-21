@@ -1,3 +1,4 @@
+import { can, type PermissionOverrides } from './permissions';
 const SELLER_VIEWS = ['/pos', '/sales', '/quotes', '/clients'];
 const ACCOUNTING_VIEWS = [
   /^\/(dashboard|sales|stock|clients|billing|invoices|accounts-payable)\/?$/,
@@ -26,7 +27,7 @@ export function roleLabel(role?: string): string {
   return role ? ROLE_LABELS[role] || role : '';
 }
 
-type AccessAccount = { role: string; canTransferStock?: boolean; branchAssignments?: { branchId: string; role: string }[] } | null;
+type AccessAccount = { role: string; canTransferStock?: boolean; permissions?: PermissionOverrides; branchAssignments?: { branchId: string; role: string }[] } | null;
 export function canTransferBetweenBranches(user: AccessAccount): boolean {
   return user?.role === 'ADMIN' || (user?.role === 'VENDEDOR' && user.canTransferStock === true);
 }
@@ -58,5 +59,6 @@ export function canAccessView(role: string | undefined, pathname: string, user: 
   if (role === 'ALMACENERO') return pathname === '/' || WAREHOUSE_VIEWS.some(pattern => pattern.test(pathname));
   if (role !== 'VENDEDOR') return false;
   if (canTransferBetweenBranches(user) && /^\/stock-requests\/?$/.test(pathname)) return true;
+  if (can(user, 'viewCosts') && /^\/dashboard\/?$/.test(pathname)) return true;
   return pathname === '/' || /^\/cash-register(?:\/history)?\/?$/.test(pathname) || /^\/credits(?:\/client\/[a-f\d]{24})?\/?$/i.test(pathname) || SELLER_VIEWS.some(path => pathname === path || pathname.startsWith(path + '/'));
 }

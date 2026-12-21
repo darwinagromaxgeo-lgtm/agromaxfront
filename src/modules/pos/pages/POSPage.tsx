@@ -32,6 +32,7 @@ import { checkoutTotal, creditCheckout } from '../utils/creditCheckout';
 import { AmountInput } from '../components/AmountInput';
 import { CheckoutClientPicker } from '../components/CheckoutClientPicker';
 import { useDialogBehavior } from '../../../shared/hooks/useDialogBehavior';
+import { can } from '../../../shared/utils/permissions';
 
 type VoucherChoice = 'NONE' | 'BOLETA' | 'FACTURA';
 /** Quick names for a new credit account: shops usually track credit per crop campaign. */
@@ -134,7 +135,8 @@ function quickCashAmounts(total: number): number[] {
 
 export function POSPage() {
   const { selectedBranch, user } = useAuth();
-  const canChangePrice = user?.role === 'ADMIN';
+  const canChangePrice = can(user, 'changePrices');
+  const canSellOnCredit = can(user, 'sellOnCredit');
   const queryClient = useQueryClient();
   // Estados de búsqueda/paginación (antes del query para usarlos como params)
   const [categoryId, setCategoryId] = useState<string>('');
@@ -1873,10 +1875,10 @@ export function POSPage() {
 
               {/* B · Pago (izquierda en escritorio) */}
               <section aria-label="Pago" className="space-y-4 px-4 pt-5 sm:px-6 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:py-5">
-                <div className="grid grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1" role="radiogroup" aria-label="Tipo de pago">
+                {canSellOnCredit && <div className="grid grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1" role="radiogroup" aria-label="Tipo de pago">
                   <button type="button" role="radio" aria-checked={!isCredit} onClick={() => setIsCredit(false)} className={`rounded-lg py-2 text-sm font-semibold ${!isCredit ? 'bg-white text-primary-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>Pago inmediato</button>
                   <button type="button" role="radio" aria-checked={isCredit} onClick={() => setIsCredit(true)} className={`rounded-lg py-2 text-sm font-semibold ${isCredit ? 'bg-white text-orange-600 shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>A crédito</button>
-                </div>
+                </div>}
 
                 {!isCredit && splitPayments.length > 0 && <>
                   <div>

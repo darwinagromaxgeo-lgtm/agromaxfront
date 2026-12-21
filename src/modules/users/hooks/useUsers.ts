@@ -41,3 +41,12 @@ export function useToggleUserStatus() {
     onError: (err: any) => toast.error(userError(err, 'No se pudo cambiar el estado del usuario')),
   });
 }
+
+export function useSetUserPermissions() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data: { permissions: Record<string, boolean>; canTransferStock?: boolean } }) => userService.setPermissions(id, data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['users'] }); toast.success('Permisos guardados'); },
+    onError: (err: any) => toast.error(userError(err, 'No se pudieron guardar los permisos')),
+  });
+}

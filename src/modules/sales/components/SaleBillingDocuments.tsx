@@ -40,7 +40,7 @@ export function SaleBillingDocuments({ documents, onPreview, onCreditNote }: {
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => onPreview(document)} className="inline-flex items-center gap-2 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-xs font-semibold text-primary-700"><Eye size={15} /> Ver A4 y ticket</button>
         <a href={`/billing?documentId=${document.id}`} className="inline-flex items-center rounded-lg border px-3 py-2 text-xs font-medium text-gray-700">Abrir en Facturación</a>
-        {onCreditNote && document.status === 'ACCEPTED' && !document.cancelledByCreditNoteId && <WriteAccess excludeRoles={['VENDEDOR']}>
+        {onCreditNote && document.status === 'ACCEPTED' && !document.cancelledByCreditNoteId && <WriteAccess>
           <button type="button" onClick={() => onCreditNote(document)} className="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-xs font-semibold text-primary-700">Emitir nota de crédito</button>
         </WriteAccess>}
         {document.status === 'ACCEPTED' && !document.cancelledByCreditNoteId && <WriteAccess excludeRoles={['VENDEDOR']}><a href={`/billing?documentId=${document.id}&cancelSale=1`} className="inline-flex items-center rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700">Anular venta con nota de crédito</a></WriteAccess>}

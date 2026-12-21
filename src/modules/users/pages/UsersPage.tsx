@@ -9,7 +9,11 @@ import { Badge, type BadgeTone } from '../../../shared/components/Badge';
 import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
 import { useDebounce } from '../../../shared/hooks/useDebounce';
 import { roleLabel } from '../../../shared/utils/accessPolicy';
-import { Plus, Search, Edit2, Key, Power, Shield } from 'lucide-react';
+import { Plus, Search, Edit2, Key, Power, Shield, ShieldCheck, BookOpen } from 'lucide-react';
+import { effectivePermissions, hasCustomPermissions } from '../../../shared/utils/permissions';
+import { UserPermissionsModal } from '../components/UserPermissionsModal';
+import { RolesGuideModal } from '../components/RolesGuideModal';
+import { RoleChip, UserAvatar } from '../components/userRoles';
 import type { User } from '../../../shared/types';
 import { userError } from '../utils/userError';
 import { useAuth } from '../../../app/providers/AuthProvider';
@@ -41,6 +45,8 @@ export function UsersPage() {
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [passwordUser, setPasswordUser] = useState<User | null>(null);
   const [statusTarget, setStatusTarget] = useState<User | null>(null);
+  const [permissionsUser, setPermissionsUser] = useState<User | null>(null);
+  const [rolesOpen, setRolesOpen] = useState(false);
 
   const params: any = { page, limit: 20, search: debouncedSearch };
   if (roleFilter) params.role = roleFilter;
@@ -127,23 +133,45 @@ export function UsersPage() {
   const total = data?.total || 0;
 
   const assignedBranches = (account: User) => account.role === 'ADMIN' ? 'Todas las sucursales' : (account.branchAssignments || []).map(assignment => branches.find(branch => branch.id === assignment.branchId)?.name || 'Sucursal no disponible').join(', ') || 'Sin sucursal asignada';
-  const roleBadge = (account: User) => <Badge tone={ROLE_TONE[account.role] || 'neutral'}>{roleLabel(account.role)}</Badge>;
-  const statusBadge = (account: User) => <Badge tone={account.isActive ? 'success' : 'danger'}>{account.isActive ? 'Activo' : 'Inactivo'}</Badge>;
+  const roleBadge = (account: User) => <RoleChip role={account.role} />;
+  const statusBadge = (account: User) => <Badge tone={account.isActive ? 'success' : 'neutral'} className={account.isActive ? '' : 'ring-1 ring-inset ring-gray-300'}>{account.isActive ? 'Activo' : 'Inactivo'}</Badge>;
+  /** Short summary of what the account may do beyond its basic role. */
+  const permissionSummary = (account: User) => {
+    if (account.role === 'ADMIN') return <span className="text-xs text-gray-500">Todos</span>;
+    if (account.role !== 'VENDEDOR') return <span className="text-xs text-gray-400">Según rol</span>;
+    const p = effectivePermissions(account);
+    const extras = [p.sellOnCredit && 'Crédito', p.cancelSales && 'Anular', p.changePrices && 'Precios', p.viewCosts && 'Costos', account.canTransferStock && 'Traslados'].filter(Boolean) as string[];
+    return (
+      <button type="button" onClick={() => setPermissionsUser(account)} className="group flex max-w-[15rem] flex-wrap items-center gap-1 text-left" aria-label={`Permisos de ${account.fullName}`}>
+        {extras.length ? extras.map((item) => <span key={item} className="rounded-md bg-gray-100 px-1.5 py-0.5 text-[11px] font-medium text-gray-700 group-hover:bg-primary-50 group-hover:text-primary-800">{item}</span>) : <span className="text-xs text-gray-400">Solo vender al contado</span>}
+        {hasCustomPermissions(account) && <span title="Permisos personalizados" className="h-1.5 w-1.5 rounded-full bg-amber-500" />}
+      </button>
+    );
+  };
+  const iconButton = 'rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-800';
 
   const columns = [
-    { key: 'fullName', header: 'Nombre', render: (item: User) => <span className="font-medium text-gray-800">{item.fullName}{isSelf(item) && <span className="ml-1.5 text-xs font-normal text-gray-400">(tú)</span>}</span> },
-    { key: 'username', header: 'Usuario', render: (item: User) => <span className="font-mono text-xs text-gray-600">@{item.username}</span> },
-    { key: 'branchAssignments', header: 'Sucursales', wrap: true, className: 'min-w-[10rem]', render: (item: User) => <span className="text-sm">{assignedBranches(item)}</span> },
-    { key: 'email', header: 'Email', render: (item: User) => <span>{item.email || '—'}</span> },
+    { key: 'fullName', header: 'Usuario', render: (item: User) => (
+      <div className="flex items-center gap-3">
+        <UserAvatar user={item} />
+        <div className="min-w-0">
+          <div className="font-medium text-gray-800">{item.fullName}{isSelf(item) && <span className="ml-1.5 text-xs font-normal text-gray-400">(tú)</span>}</div>
+          <div className="truncate text-xs text-gray-500">@{item.username}{item.email ? ` · ${item.email}` : ''}</div>
+        </div>
+      </div>
+    ) },
     { key: 'role', header: 'Rol', render: roleBadge },
+    { key: 'branchAssignments', header: 'Sucursales', wrap: true, className: 'min-w-[9rem]', render: (item: User) => <span className="text-sm text-gray-700">{assignedBranches(item)}</span> },
+    { key: 'permissions', header: 'Permisos', wrap: true, render: permissionSummary },
     { key: 'isActive', header: 'Estado', render: statusBadge },
     {
-      key: 'actions', header: 'Acciones', render: (item: User) => (
-        <div className="flex gap-1">
-          <button type="button" onClick={() => openEdit(item)} className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-800" title="Editar" aria-label={`Editar a ${item.fullName}`}><Edit2 size={16} /></button>
-          <button type="button" onClick={() => openPassword(item)} className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-800" title="Cambiar contraseña" aria-label={`Cambiar la contraseña de ${item.fullName}`}><Key size={16} /></button>
+      key: 'actions', header: 'Acciones', headerClassName: 'text-right', className: 'text-right', render: (item: User) => (
+        <div className="flex justify-end gap-0.5">
+          <button type="button" onClick={() => openEdit(item)} className={iconButton} title="Editar" aria-label={`Editar a ${item.fullName}`}><Edit2 size={16} /></button>
+          <button type="button" onClick={() => setPermissionsUser(item)} className={iconButton} title="Permisos" aria-label={`Ver permisos de ${item.fullName}`}><ShieldCheck size={16} /></button>
+          <button type="button" onClick={() => openPassword(item)} className={iconButton} title="Cambiar contraseña" aria-label={`Cambiar la contraseña de ${item.fullName}`}><Key size={16} /></button>
           {!isSelf(item) && (
-            <button type="button" onClick={() => setStatusTarget(item)} className={`rounded-lg p-1.5 ${item.isActive ? 'text-red-600 hover:bg-red-50' : 'text-primary-600 hover:bg-primary-50'}`} title={item.isActive ? 'Desactivar' : 'Activar'} aria-label={`${item.isActive ? 'Desactivar' : 'Activar'} a ${item.fullName}`}><Power size={16} /></button>
+            <button type="button" onClick={() => setStatusTarget(item)} className={`rounded-lg p-2 ${item.isActive ? 'text-red-600 hover:bg-red-50' : 'text-primary-600 hover:bg-primary-50'}`} title={item.isActive ? 'Desactivar' : 'Activar'} aria-label={`${item.isActive ? 'Desactivar' : 'Activar'} a ${item.fullName}`}><Power size={16} /></button>
           )}
         </div>
       ),
@@ -152,8 +180,11 @@ export function UsersPage() {
 
   const mobileCard = (user: User) => (
     <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-      <div className="mb-1 flex items-start justify-between gap-2">
-        <span className="font-semibold leading-snug text-gray-800">{user.fullName}{isSelf(user) && <span className="ml-1.5 text-xs font-normal text-gray-400">(tú)</span>}</span>
+      <div className="mb-2 flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-3">
+          <UserAvatar user={user} />
+          <span className="font-semibold leading-snug text-gray-800">{user.fullName}{isSelf(user) && <span className="ml-1.5 text-xs font-normal text-gray-400">(tú)</span>}</span>
+        </div>
         {roleBadge(user)}
       </div>
       <div className="mb-1 flex flex-wrap items-center gap-2">
@@ -162,8 +193,10 @@ export function UsersPage() {
       </div>
       <p className="mb-2 text-xs text-gray-600">{assignedBranches(user)}</p>
       {user.email && <p className="mb-3 truncate text-xs text-gray-400">{user.email}</p>}
-      <div className={`grid gap-2 ${isSelf(user) ? 'grid-cols-2' : 'grid-cols-3'}`}>
+      <div className="mb-3">{permissionSummary(user)}</div>
+      <div className="grid grid-cols-2 gap-2">
         <Button variant="secondary" size="sm" icon={Edit2} onClick={() => openEdit(user)}>Editar</Button>
+        <Button variant="secondary" size="sm" icon={ShieldCheck} onClick={() => setPermissionsUser(user)}>Permisos</Button>
         <Button variant="secondary" size="sm" icon={Key} onClick={() => openPassword(user)}>Contraseña</Button>
         {!isSelf(user) && (
           <Button variant={user.isActive ? 'danger-soft' : 'secondary'} size="sm" icon={Power} onClick={() => setStatusTarget(user)}>
@@ -195,31 +228,33 @@ export function UsersPage() {
         title="Usuarios"
         subtitle="Accesos, roles y sucursales del personal"
         icon={Shield}
-        actions={<Button icon={Plus} onClick={openCreate}>Nuevo Usuario</Button>}
+        actions={<><Button variant="secondary" icon={BookOpen} onClick={() => setRolesOpen(true)}>Roles</Button><Button icon={Plus} onClick={openCreate}>Nuevo Usuario</Button></>}
       />
 
-      <div className="mb-4 flex flex-col gap-2">
+      <div className="mb-4 space-y-3">
         <div className="relative">
           <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
           <input
-            type="search" placeholder="Buscar por nombre o usuario…" value={search} aria-label="Buscar usuarios"
+            type="search" placeholder="Buscar por nombre, usuario o email…" value={search} aria-label="Buscar usuarios"
             onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-            className={`${field} pl-10`}
+            className={`${field} h-11 bg-white pl-10`}
           />
         </div>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <select aria-label="Filtrar por rol" value={roleFilter} onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }} className={field}>
-            <option value="">Todos los roles</option>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div role="radiogroup" aria-label="Filtrar por estado" className="inline-flex rounded-xl border border-gray-200 bg-white p-1">
+            {[['', 'Todos'], ['true', 'Activos'], ['false', 'Inactivos']].map(([value, label]) => (
+              <button key={value} type="button" role="radio" aria-checked={statusFilter === value} onClick={() => { setStatusFilter(value); setPage(1); }}
+                className={`flex-1 rounded-lg px-3 py-1.5 text-sm font-semibold sm:flex-none ${statusFilter === value ? 'bg-primary-600 text-white shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>{label}</button>
+            ))}
+          </div>
+          <select aria-label="Filtrar por rol" value={roleFilter} onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }} className={`${field} h-11 bg-white sm:w-56`}>
+            <option value="">Rol: Todos</option>
             <option value="ADMIN">Administrador</option>
             <option value="VENDEDOR">Vendedor</option>
             <option value="CONTABILIDAD">Contabilidad</option>
             <option value="ALMACENERO">Almacenero</option>
           </select>
-          <select aria-label="Filtrar por estado" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className={field}>
-            <option value="">Todos los estados</option>
-            <option value="true">Activo</option>
-            <option value="false">Inactivo</option>
-          </select>
+          <span className="text-sm text-gray-500 sm:ml-auto" aria-live="polite">{total} {total === 1 ? 'usuario' : 'usuarios'}</span>
         </div>
       </div>
 
@@ -323,6 +358,9 @@ export function UsersPage() {
           </div>
         </form>
       </Modal>
+
+      <UserPermissionsModal user={permissionsUser} onClose={() => setPermissionsUser(null)} />
+      <RolesGuideModal open={rolesOpen} onClose={() => setRolesOpen(false)} />
 
       <ConfirmDialog
         isOpen={!!statusTarget}

@@ -28,6 +28,7 @@ import toast from 'react-hot-toast';
 import * as XLSX from 'xlsx';
 import type { Sale, Loan, Company, Product, Client, PriceTier } from '../../../shared/types';
 import { useAuth } from '../../../app/providers/AuthProvider';
+import { can } from '../../../shared/utils/permissions';
 
 function getMonthStart() {
   const now = new Date();
@@ -43,6 +44,8 @@ export function SalesPage() {
   const { selectedBranch, user } = useAuth();
   const readOnly = useAccountingReadOnly();
   const canManageSales = user?.role !== 'VENDEDOR' && !readOnly;
+  // Sellers may cancel and issue credit notes only with the "Anular ventas" permission.
+  const canCancelSales = !readOnly && can(user, 'cancelSales');
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<'sales' | 'boletas' | 'facturas' | 'loans'>('sales');
@@ -187,7 +190,7 @@ export function SalesPage() {
   const fiscalDocuments = salesBilling.data || [];
   const fiscalKnown = salesBilling.isSuccess;
   const documentsForSale = (sale: Sale) => saleFiscalDocuments(fiscalDocuments, sale.id);
-  const canCancelSale = (sale: Sale) => canManageSales && fiscalKnown && !billingBlocksCancellation(documentsForSale(sale));
+  const canCancelSale = (sale: Sale) => canCancelSales && fiscalKnown && !billingBlocksCancellation(documentsForSale(sale));
   const boletaAction = (sale: Sale) => {
     if (!canManageSales || !fiscalKnown || sale.isCancelled || sale.isCredit || !['NONE', 'BOLETA'].includes(sale.voucherType)) return null;
     const documents = documentsForSale(sale);
@@ -203,7 +206,7 @@ export function SalesPage() {
     </button>;
   };
   const viewingDocuments = viewingSale ? documentsForSale(viewingSale) : [];
-  const canOpenCreditNote = !!viewingSale && canManageSales && !viewingSale.isCancelled
+  const canOpenCreditNote = !!viewingSale && canCancelSales && !viewingSale.isCancelled
     && !viewingDocuments.some(document => document.cancelSaleOnAcceptance);
   const viewingAsNote = !!viewingSale && fiscalKnown && saleUsesInternalNote(viewingSale, viewingDocuments);
   const renderComprobante = (sale: Sale) => <SaleBillingBadge sale={sale} documents={documentsForSale(sale)} loading={!fiscalKnown && !salesBilling.isError} error={salesBilling.isError} />;

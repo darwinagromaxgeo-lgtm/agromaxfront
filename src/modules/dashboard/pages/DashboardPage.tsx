@@ -12,6 +12,7 @@ import {
 } from 'recharts';
 import type { AccountPayable } from '../../../shared/types';
 import { apPendingInCurrency, formatAmount, formatDueDate } from '../../accounts-payable/utils/apAmounts';
+import { can } from '../../../shared/utils/permissions';
 
 const CHART_COLORS = ['#16a34a', '#0ea5e9', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316', '#6366f1', '#84cc16'];
 const SUPPLIER_COLORS = ['#15803d', '#0ea5e9', '#f43f5e', '#84cc16', '#fb923c'];
@@ -256,7 +257,8 @@ export function DashboardPage() {
   const catTickInterval = catChartData.length > 60 ? 6 : catChartData.length > 30 ? 4 : 1;
 
   const firstName = (user?.fullName || user?.username || '').split(' ')[0];
-  const isVendedor = user?.role === 'VENDEDOR';
+  // Sellers see the financial blocks only with the "Ver costos y utilidad" permission.
+  const isVendedor = user?.role === 'VENDEDOR' && !can(user, 'viewCosts');
 
   // Tipo de cambio USD/PEN: referencia para leer los saldos en dólares.
   const exchangeCard = (
