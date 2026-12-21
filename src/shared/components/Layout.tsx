@@ -271,7 +271,7 @@ export function Layout() {
                       aria-current={isActive ? 'page' : undefined}
                       title={collapsed ? item.label : undefined}
                       className={`flex items-center rounded-lg text-sm font-medium transition-colors ${
-                        collapsed ? 'h-9 short:h-8 tiny:h-[30px] justify-center' : 'gap-3 px-3 py-2 short:py-[5px] tiny:py-1'
+                        collapsed ? 'h-9 short:h-8 tiny:h-7 justify-center' : 'gap-3 px-3 py-2 short:py-[5px] tiny:py-[3px]'
                       } ${
                         isActive
                           ? 'bg-primary-600 text-white shadow-sm'
