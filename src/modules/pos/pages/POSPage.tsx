@@ -12,7 +12,7 @@ import { useCreateQuote, useQuote, useConvertQuote } from '../../quotes/hooks/us
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePOSStock } from '../hooks/usePOSStock';
-import { Search, Plus, Minus, Trash2, Package, X, ShoppingCart, CreditCard, User, Pencil, Tag, ScrollText, Landmark, ChevronDown, LayoutGrid, List, AlertTriangle, RefreshCw, Lock, Unlink, SlidersHorizontal, Building2 } from 'lucide-react';
+import { Printer, Search, Plus, Minus, Trash2, Package, X, ShoppingCart, CreditCard, User, Pencil, Tag, ScrollText, Landmark, ChevronDown, LayoutGrid, List, AlertTriangle, RefreshCw, Lock, Unlink, SlidersHorizontal, Building2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import type { Product, ProductPrice, Category, Company, Client, PriceTier, PaymentMethod, CreditAccount, ProductLot, Sale } from '../../../shared/types';
 import { productLotService } from '../../stock/services/productLotService';
@@ -29,6 +29,16 @@ import { CheckoutBillingResult } from '../components/CheckoutBillingResult';
 import { checkoutDocuments, emitCheckoutDocuments } from '../services/posBilling';
 import { CheckoutClientForm } from '../components/CheckoutClientForm';
 import { checkoutTotal, creditCheckout } from '../utils/creditCheckout';
+import { AmountInput } from '../components/AmountInput';
+import { useDialogBehavior } from '../../../shared/hooks/useDialogBehavior';
+
+type VoucherChoice = 'NONE' | 'BOLETA' | 'FACTURA';
+const voucherStorageKey = (branchId?: string) => `agromax.pos.voucher.${branchId || ''}`;
+/** Each branch keeps the last document type it chose, so a shop that always issues boletas doesn't reselect it. */
+function rememberedVoucher(branchId?: string): VoucherChoice {
+  try { const value = localStorage.getItem(voucherStorageKey(branchId)); return value === 'BOLETA' || value === 'FACTURA' ? value : 'NONE'; }
+  catch { return 'NONE'; }
+}
 
 const IGV_RATE = 0.18;
 
@@ -249,11 +259,12 @@ export function POSPage() {
   const handledQuoteRef = useRef<string>('');
   const quoteLocked = !!sourceQuoteId;
   const [clientId, setClientId] = useState<string>('');
-  const [voucherType, setVoucherType] = useState<'NONE' | 'BOLETA' | 'FACTURA'>('NONE');
+  const [voucherType, setVoucherType] = useState<VoucherChoice>(() => rememberedVoucher(selectedBranch?.id));
+  useEffect(() => { setVoucherType(rememberedVoucher(selectedBranch?.id)); }, [selectedBranch?.id]);
   const [recipient, setRecipient] = useState<RecipientFormState>(() => recipientFormFromParty());
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const checkoutLock = useRef(false);
-  const [checkoutResult, setCheckoutResult] = useState<{ sale: Sale; voucherType: 'NONE' | 'BOLETA' | 'FACTURA'; receiver?: BillingParty; documents: BillingDocument[]; error?: string; note?: BillingPrintDocument } | null>(null);
+  const [checkoutResult, setCheckoutResult] = useState<{ sale: Sale; voucherType: 'NONE' | 'BOLETA' | 'FACTURA'; receiver?: BillingParty; documents: BillingDocument[]; error?: string; note?: BillingPrintDocument; cashReceived?: number; change?: number } | null>(null);
   const [printPreview, setPrintPreview] = useState<BillingPrintDocument | null>(null);
   const billingConnection = useQuery({ queryKey: ['billing-connection', selectedBranch?.id], queryFn: billingService.status, enabled: showCheckout && voucherType !== 'NONE', retry: false, staleTime: 15_000 });
   const fiscalStatus = billingConnection.data;
@@ -282,8 +293,10 @@ export function POSPage() {
       setRecipient(recipientFormFromParty(client ? { name: client.name, documentType: number.length === 11 ? 'RUC' : number.length === 8 ? 'DNI' : 'UNIDENTIFIED', documentNumber: number || undefined, address: client.address, email: client.email } : undefined, voucherType));
     }
   };
-  const chooseVoucher = (value: 'NONE' | 'BOLETA' | 'FACTURA') => { if (value !== 'NONE' && productBillingError) { toast.error(productBillingError); return; } setVoucherType(value); if (value !== 'NONE') setRecipient(recipientFormFromParty(selectedParty(clientId), value)); };
+  const chooseVoucher = (value: 'NONE' | 'BOLETA' | 'FACTURA') => { if (value !== 'NONE' && productBillingError) { toast.error(productBillingError); return; } setVoucherType(value); try { localStorage.setItem(voucherStorageKey(selectedBranch?.id), value); } catch { /* private mode */ } if (value !== 'NONE') setRecipient(recipientFormFromParty(selectedParty(clientId), value)); };
   const closeCheckout = () => { if (checkoutBusy) return; setShowCheckout(false); setCheckoutResult(null); };
+  /** Closes the finished sale and leaves the cursor in the product search for the next customer. */
+  const startNewSale = () => { if (checkoutBusy) return; closeCheckout(); setTimeout(() => searchRef.current?.focus(), 0); };
   const billingError = (error: any) => { const message = error?.response?.data?.message; return Array.isArray(message) ? message.join(' ') : typeof message === 'string' ? message : error?.message || 'No se pudo confirmar la emisión. Actualiza su resultado.'; };
   const updateResultDocuments = (documents: BillingDocument[]) => {
     setCheckoutResult(previous => previous ? { ...previous, documents } : previous);
@@ -642,12 +655,12 @@ export function POSPage() {
     setInitialPaymentAmount('');
     setInitialPaymentMethodId(paymentMethodId);
     setSplitPayments([{ paymentMethodId, amount: Math.round(total * 100) / 100 }]);
+    if (voucherType !== 'NONE' && productBillingError) setVoucherType('NONE');
     setRecipient(recipientFormFromParty(selectedParty(clientId), voucherType === 'FACTURA' ? 'FACTURA' : 'BOLETA'));
     setCheckoutResult(null); setShowCheckout(true);
   };
 
   const splitTotal = splitPayments.reduce((s, p) => s + (p.amount || 0), 0);
-  const splitRemaining = Math.round((total - splitTotal) * 100) / 100;
   const paymentMethodsById = useMemo(() => {
     const map = new Map<string, PaymentMethod>();
     paymentMethods.forEach((method) => map.set(method.id, method));
@@ -659,9 +672,57 @@ export function POSPage() {
     return /efectivo|cash|contado/.test(name);
   };
 
-  const hasCashPayment = splitPayments.some((payment) => (
-    payment.amount > 0 && isCashLikeMethod(payment.paymentMethodId)
-  ));
+  /**
+   * Single source for what the payment section, the footer summary and the confirm button show.
+   * Cash is the only method that can exceed what is due (the difference is change).
+   */
+  const paymentState = useMemo(() => {
+    const cents = (value: number) => Math.round((value || 0) * 100);
+    const totalCents = cents(total);
+    const valid = splitPayments.filter(payment => payment.paymentMethodId && payment.amount > 0);
+    const cash = valid.filter(payment => isCashLikeMethod(payment.paymentMethodId));
+    const digitalCents = valid.filter(payment => !isCashLikeMethod(payment.paymentMethodId)).reduce((sum, payment) => sum + cents(payment.amount), 0);
+    const money = (value: number) => `S/ ${(value / 100).toFixed(2)}`;
+    if (cash.length > 1) return { ok: false, tone: 'error' as const, text: 'Usa un solo pago en efectivo' };
+    if (!valid.length) return { ok: false, tone: 'missing' as const, text: `Falta ${money(totalCents)}`, missing: totalCents / 100 };
+    if (!cash.length) {
+      const diff = totalCents - digitalCents;
+      if (diff > 0) return { ok: false, tone: 'missing' as const, text: `Falta ${money(diff)}`, missing: diff / 100 };
+      if (diff < 0) return { ok: false, tone: 'error' as const, text: `Los pagos superan el total por ${money(-diff)}` };
+      return { ok: true, tone: 'complete' as const, text: 'Pago completo' };
+    }
+    const dueCents = totalCents - digitalCents;
+    if (dueCents <= 0) return { ok: false, tone: 'error' as const, text: 'Los pagos digitales ya cubren el total. Quita el efectivo' };
+    const receivedCents = cents(cash[0].amount);
+    if (receivedCents < dueCents) return { ok: false, tone: 'missing' as const, text: `Falta ${money(dueCents - receivedCents)}`, missing: (dueCents - receivedCents) / 100 };
+    const changeCents = receivedCents - dueCents;
+    return {
+      ok: true, tone: changeCents > 0 ? 'change' as const : 'complete' as const,
+      text: changeCents > 0 ? `Vuelto ${money(changeCents)}` : 'Pago completo',
+      received: receivedCents / 100, change: changeCents / 100,
+      // A typo such as 1005 instead of 100.5 shows up as an unusually large change.
+      suspicious: changeCents > Math.max(20_000, totalCents),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [splitPayments, total, paymentMethodsById]);
+
+  /** After a digital amount changes, the cash row takes whatever is still due (it can be raised again to give change). */
+  const rebalanceCash = (rows: { paymentMethodId: string; amount: number }[]) => {
+    const cashIndex = rows.findIndex(row => isCashLikeMethod(row.paymentMethodId));
+    if (cashIndex < 0) return rows;
+    const digitalCents = rows.reduce((sum, row, index) => index === cashIndex || isCashLikeMethod(row.paymentMethodId) ? sum : sum + Math.round((row.amount || 0) * 100), 0);
+    const due = Math.max(0, Math.round(total * 100) - digitalCents) / 100;
+    return rows.map((row, index) => index === cashIndex ? { ...row, amount: due } : row);
+  };
+  const updatePaymentRow = (index: number, patch: Partial<{ paymentMethodId: string; amount: number }>) => {
+    setSplitPayments(current => {
+      const next = current.map((row, i) => i === index ? { ...row, ...patch } : row);
+      const editedCash = isCashLikeMethod(next[index].paymentMethodId);
+      // Typing the cash received never touches the other rows; every other change rebalances the cash row.
+      return editedCash && patch.amount !== undefined && patch.paymentMethodId === undefined ? next : rebalanceCash(next);
+    });
+  };
+  const removePaymentRow = (index: number) => setSplitPayments(current => rebalanceCash(current.filter((_, i) => i !== index)));
 
   const confirmSale = async () => {
     if (checkoutLock.current || showNewClient) return;
@@ -672,6 +733,8 @@ export function POSPage() {
       if (!isCredit && !fiscalReady) { toast.error(fiscalBlockReason || 'Verifica la conexión del facturador'); return; }
     }
     let payloadPayments: { paymentMethodId: string; amount: number }[] = [];
+    // Only the amount due is saved; the cash handed over and the change are shown on the result screen.
+    let cashReceived: number | undefined; let change: number | undefined;
 
     if (isCredit) {
       if (!clientId) { toast.error('Selecciona un cliente para la venta a crédito'); return; }
@@ -711,6 +774,7 @@ export function POSPage() {
           return;
         }
 
+        cashReceived = cashReceivedCents / 100; change = (cashReceivedCents - cashDueCents) / 100;
         payloadPayments = validPayments.map((payment) => (
           isCashLikeMethod(payment.paymentMethodId)
             ? { ...payment, amount: cashDueCents / 100 }
@@ -757,10 +821,10 @@ export function POSPage() {
       }
       if (!savedSale?.id) throw new Error('No se recibió la referencia de la venta. Revisa Ventas antes de repetir el registro.');
       const note = voucherType === 'NONE' ? saleNoteDocument({ sale: savedSale, companies, products: allProducts, client: clients.find(client => client.id === savedSale!.clientId), branchId: selectedBranch?.id || '' }) : undefined;
-      setCheckoutResult({ sale: savedSale, voucherType, receiver, documents: [], note });
+      setCheckoutResult({ sale: savedSale, voucherType, receiver, documents: [], note, cashReceived, change });
       setCart([]);
       setClientId('');
-      setVoucherType('NONE');
+      setVoucherType(rememberedVoucher(selectedBranch?.id));
       setSplitPayments([]);
       setIsCredit(false);
       setCreditAccountId('new');
@@ -776,9 +840,45 @@ export function POSPage() {
     } catch (error) {
       if (savedSale?.id) {
         const documents = await checkoutDocuments(savedSale.id).catch(() => []);
-        setCheckoutResult(previous => previous ? { ...previous, documents, error: billingError(error) } : { sale: savedSale!, voucherType, receiver, documents, error: billingError(error) });
+        setCheckoutResult(previous => previous ? { ...previous, documents, error: billingError(error) } : { sale: savedSale!, voucherType, receiver, documents, error: billingError(error), cashReceived, change });
       } else if (!mutationFailed) toast.error(billingError(error));
     } finally { checkoutLock.current = false; setCheckoutBusy(false); }
+  };
+
+  const creditNameMissing = isCredit && creditAccountId === 'new' && !creditName.trim();
+  const confirmDisabled = checkoutBusy || showNewClient || (isCredit ? (!!creditPayment.error || creditNameMissing) : !paymentState.ok)
+    || (voucherType !== 'NONE' && (!!productBillingError || !!recipientFormError(recipient, total) || (!isCredit && !fiscalReady)));
+  const checkoutRef = useRef<HTMLDivElement>(null);
+  const cashInputRef = useRef<HTMLInputElement>(null);
+  const newSaleRef = useRef<HTMLButtonElement>(null);
+  useDialogBehavior(showCheckout, checkoutRef, { onEscape: () => { if (showNewClient) setShowNewClient(false); else closeCheckout(); }, focusFirstField: false });
+  // Opening: the cursor waits in the cash received field (not on touch screens, where it would pop the keyboard).
+  // Finished: "Nueva venta" gets the focus, so Enter starts the next sale.
+  useEffect(() => {
+    if (!showCheckout) return;
+    const timer = setTimeout(() => {
+      if (checkoutResult) { newSaleRef.current?.focus(); return; }
+      const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+      if (!coarse) { cashInputRef.current?.focus(); cashInputRef.current?.select(); }
+    }, 30);
+    return () => clearTimeout(timer);
+  }, [showCheckout, !!checkoutResult]);
+  /** Enter in a payment field confirms the sale; lookup forms keep Enter for themselves. */
+  const checkoutKeyDown = (event: React.KeyboardEvent) => {
+    if (event.key !== 'Enter' || event.defaultPrevented || checkoutResult || confirmDisabled) return;
+    const target = event.target as HTMLElement;
+    if (target.tagName !== 'INPUT' || target.closest('[data-no-enter-submit]')) return;
+    event.preventDefault();
+    void confirmSale();
+  };
+  const ticketDocument = checkoutResult ? checkoutResult.documents.find(document => ['ACCEPTED', 'PENDING'].includes(document.status)) || checkoutResult.note : undefined;
+  const printTicket = async () => {
+    if (!ticketDocument) return;
+    const target = window.open('', '_blank');
+    if (!target) { toast.error('Permite abrir la ventana de impresión o usa "Ver A4 y ticket".'); return; }
+    target.opener = null; target.document.title = 'Ticket'; target.document.body.textContent = 'Preparando el ticket para imprimir…';
+    try { const pdf = await import('../../billing/utils/documentPdf'); await pdf.printBillingDocument(ticketDocument, 'TICKET', {}, target); }
+    catch { target.close(); toast.error('No se pudo preparar el ticket. Intenta nuevamente.'); }
   };
 
   return (
@@ -1674,8 +1774,9 @@ export function POSPage() {
 
       {showCheckout && (
         <div className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center sm:p-4">
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={closeCheckout} />
-          <div role="dialog" aria-modal="true" aria-label="Cobrar venta" className="relative bg-white sm:rounded-2xl shadow-2xl w-full sm:max-w-xl flex flex-col h-full sm:h-auto sm:max-h-[92vh]">
+          {/* While charging, a stray click outside must not discard what was typed. */}
+          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={checkoutResult ? startNewSale : undefined} />
+          <div ref={checkoutRef} tabIndex={-1} onKeyDown={checkoutKeyDown} role="dialog" aria-modal="true" aria-label="Cobrar venta" className="relative bg-white sm:rounded-2xl shadow-2xl w-full sm:max-w-xl flex flex-col h-full sm:h-auto sm:max-h-[92vh] focus:outline-none">
 
             {/* Header */}
             <div className="bg-primary-600 sm:rounded-t-2xl px-4 py-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6 sm:py-6 text-white shrink-0">
@@ -1688,7 +1789,7 @@ export function POSPage() {
                   <X size={20} />
                 </button>
               </div>
-              <div className="flex justify-between mt-1 text-xs text-white/60">
+              <div className="flex justify-between mt-0.5 sm:mt-1 text-[11px] sm:text-xs text-white/60">
                 <span>Base imponible: S/ {headerBase.toFixed(2)}</span>
                 <span>IGV: S/ {headerTax.toFixed(2)}</span>
               </div>
@@ -1696,7 +1797,7 @@ export function POSPage() {
 
             {/* Body */}
             <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6 space-y-6">
-              {checkoutResult ? <CheckoutBillingResult sale={checkoutResult.sale} documents={checkoutResult.documents} error={checkoutResult.error} note={checkoutResult.note} busy={checkoutBusy} onPreview={setPrintPreview} onRefresh={refreshEmission} /> : <fieldset disabled={checkoutBusy} className="space-y-6">
+              {checkoutResult ? <CheckoutBillingResult sale={checkoutResult.sale} documents={checkoutResult.documents} error={checkoutResult.error} note={checkoutResult.note} busy={checkoutBusy} onPreview={setPrintPreview} onRefresh={refreshEmission} cashReceived={checkoutResult.cashReceived} change={checkoutResult.change} /> : <fieldset disabled={checkoutBusy} className="space-y-6">
 
               {/* 1. Cliente */}
               <div>
@@ -1716,11 +1817,11 @@ export function POSPage() {
                   <option value="">— Consumidor final —</option>
                   {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
-                {showNewClient && <CheckoutClientForm onCancel={() => setShowNewClient(false)} onSelect={client => {
+                {showNewClient && <div data-no-enter-submit><CheckoutClientForm onCancel={() => setShowNewClient(false)} onSelect={client => {
                   setCheckoutClients(previous => [...previous.filter(item => item.id !== client.id), client]);
                   selectCheckoutClient(client);
                   setShowNewClient(false);
-                }} />}
+                }} /></div>}
               </div>
 
               <div className="border-t border-gray-100" />
@@ -1753,7 +1854,7 @@ export function POSPage() {
               <div className="border-t border-gray-100" />
 
               {productBillingError && <p role="alert" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{productBillingError} Puedes guardar una cotización o vender con nota de venta.</p>}
-              {voucherType !== 'NONE' && <BillingRecipientForm value={recipient} onChange={setRecipient} total={total} documentType={voucherType} disabled={checkoutBusy} heading={voucherType === 'FACTURA' ? 'Receptor de la factura' : 'Receptor de la boleta'} />}
+              {voucherType !== 'NONE' && <div data-no-enter-submit><BillingRecipientForm value={recipient} onChange={setRecipient} total={total} documentType={voucherType} disabled={checkoutBusy} heading={voucherType === 'FACTURA' ? 'Receptor de la factura' : 'Receptor de la boleta'} /></div>}
               {/* 3. Tipo de pago */}
               <div>
                 <div className="flex items-center gap-2 mb-3">
@@ -1831,6 +1932,7 @@ export function POSPage() {
                         autoFocus
                       />
                     )}
+                    {creditNameMissing && <p className="mt-1.5 text-xs text-orange-800">Escribe un nombre para la cuenta (por ejemplo, el cultivo) o elige una cuenta abierta.</p>}
                   </div>
                   <div className="rounded-xl border border-orange-200 bg-orange-50 p-4 space-y-3">
                     <label className="flex items-center gap-2 text-sm font-bold text-orange-900"><input type="checkbox" checked={hasInitialPayment} onChange={event => setHasInitialPayment(event.target.checked)} className="h-4 w-4 accent-orange-600" /> Recibir abono inicial</label>
@@ -1873,7 +1975,8 @@ export function POSPage() {
                               <button
                                 key={m.id}
                                 type="button"
-                                onClick={() => { const next = [...splitPayments]; next[idx] = { ...next[idx], paymentMethodId: m.id }; setSplitPayments(next); }}
+                                onClick={() => updatePaymentRow(idx, { paymentMethodId: m.id })}
+                                aria-pressed={p.paymentMethodId === m.id}
                                 className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors border-2 ${getPaymentMethodColors(m.name, p.paymentMethodId === m.id)}`}
                               >
                                 {m.name}
@@ -1883,17 +1986,18 @@ export function POSPage() {
                           <div className="flex items-center gap-2">
                             <div className="relative flex-1">
                               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm font-medium">S/</span>
-                              <input
-                                type="number" min="0" step="0.01"
-                                value={p.amount || ''}
+                              <AmountInput
+                                ref={isCashLikeMethod(p.paymentMethodId) || (idx === 0 && !splitPayments.some(row => isCashLikeMethod(row.paymentMethodId))) ? cashInputRef : undefined}
+                                aria-label={`${isCashLikeMethod(p.paymentMethodId) ? 'Monto recibido' : 'Monto'} en ${paymentMethodsById.get(p.paymentMethodId)?.name || 'este método'}`}
+                                value={p.amount}
                                 onFocus={(e) => e.target.select()}
-                                onChange={(e) => { const next = [...splitPayments]; next[idx] = { ...next[idx], amount: parseFloat(e.target.value) || 0 }; setSplitPayments(next); }}
+                                onValueChange={(amount) => updatePaymentRow(idx, { amount })}
                                 placeholder="0.00"
                                 className="w-full pl-9 pr-3 py-3 border-2 border-gray-200 rounded-xl text-base text-right font-semibold focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-400 bg-white"
                               />
                             </div>
                             {splitPayments.length > 1 && (
-                              <button type="button" aria-label="Quitar este método de pago" onClick={() => setSplitPayments(splitPayments.filter((_, i) => i !== idx))} className="text-red-400 hover:text-red-600 p-2.5 rounded-xl hover:bg-red-50">
+                              <button type="button" aria-label="Quitar este método de pago" onClick={() => removePaymentRow(idx)} className="text-red-400 hover:text-red-600 p-2.5 rounded-xl hover:bg-red-50">
                                 <X size={18} />
                               </button>
                             )}
@@ -1902,7 +2006,7 @@ export function POSPage() {
                             const otherCents = splitPayments.reduce((sum, payment, i) => i === idx ? sum : sum + Math.round((payment.amount || 0) * 100), 0);
                             const due = Math.max(0, Math.round(total * 100) - otherCents) / 100;
                             if (due <= 0) return null;
-                            const setAmount = (amount: number) => { const next = [...splitPayments]; next[idx] = { ...next[idx], amount }; setSplitPayments(next); };
+                            const setAmount = (amount: number) => updatePaymentRow(idx, { amount });
                             return (
                               <div className="flex flex-wrap items-center gap-2">
                                 <span className="text-xs font-medium text-gray-500">Recibido:</span>
@@ -1919,35 +2023,23 @@ export function POSPage() {
 
                     {/* Estado del pago */}
                     {splitPayments.length > 0 && (
-                      <div className={`mt-3 rounded-xl px-4 py-3 flex items-center justify-between ${
-                        Math.abs(splitRemaining) <= 0.01 ? 'bg-green-50 border-2 border-green-200' :
-                        splitRemaining > 0 ? 'bg-orange-50 border-2 border-orange-200' :
-                        hasCashPayment ? 'bg-blue-50 border-2 border-blue-200' : 'bg-red-50 border-2 border-red-200'
-                      }`}>
-                        <span className={`font-bold text-base ${
-                          Math.abs(splitRemaining) <= 0.01 ? 'text-green-700' :
-                          splitRemaining > 0 ? 'text-orange-700' :
-                          hasCashPayment ? 'text-blue-700' : 'text-red-700'
-                        }`}>
-                          {Math.abs(splitRemaining) <= 0.01
-                            ? 'Pago completo'
-                            : splitRemaining > 0
-                              ? `Falta S/ ${splitRemaining.toFixed(2)}`
-                              : hasCashPayment
-                                ? `Vuelto S/ ${Math.abs(splitRemaining).toFixed(2)}`
-                                : `Exceso S/ ${Math.abs(splitRemaining).toFixed(2)}`}
-                        </span>
-                        {splitRemaining > 0.01 && (
+                      <div role="status" className={`mt-3 rounded-xl border-2 px-4 py-3 flex items-center justify-between gap-2 ${
+                        paymentState.tone === 'complete' ? 'bg-green-50 border-green-200 text-green-700'
+                          : paymentState.tone === 'change' ? 'bg-blue-50 border-blue-200 text-blue-700'
+                          : paymentState.tone === 'missing' ? 'bg-orange-50 border-orange-200 text-orange-700'
+                          : 'bg-red-50 border-red-200 text-red-700'}`}>
+                        <span className="font-bold text-base">{paymentState.text}</span>
+                        {paymentState.tone === 'missing' && paymentState.missing && (
                           <button type="button" onClick={() => {
-                            const idx = splitPayments.findIndex(p => p.amount === 0);
-                            if (idx >= 0) { const next = [...splitPayments]; next[idx] = { ...next[idx], amount: splitRemaining }; setSplitPayments(next); }
-                            else { const last = splitPayments.length - 1; const next = [...splitPayments]; next[last] = { ...next[last], amount: (next[last].amount || 0) + splitRemaining }; setSplitPayments(next); }
+                            const index = Math.max(0, splitPayments.findIndex(row => isCashLikeMethod(row.paymentMethodId)));
+                            updatePaymentRow(index, { amount: Math.round(((splitPayments[index]?.amount || 0) + paymentState.missing!) * 100) / 100 });
                           }} className="text-sm font-bold text-orange-700 hover:text-orange-900 underline underline-offset-2 px-2 py-2 -my-2 -mr-2">
                             Completar →
                           </button>
                         )}
                       </div>
                     )}
+                    {paymentState.suspicious && <p role="alert" className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Revisa el monto recibido: el vuelto sería S/ {paymentState.change?.toFixed(2)}.</p>}
 
                     {paymentMethods.length > 1 && (
                       <button
@@ -1956,7 +2048,7 @@ export function POSPage() {
                           const used = new Set(splitPayments.map(p => p.paymentMethodId));
                           const next = paymentMethods.find(m => !used.has(m.id)) || paymentMethods[0];
                           if (!next) return;
-                          setSplitPayments([...splitPayments, { paymentMethodId: next.id, amount: Math.max(0, splitRemaining) }]);
+                          setSplitPayments(rebalanceCash([...splitPayments, { paymentMethodId: next.id, amount: isCashLikeMethod(next.id) ? 0 : Math.max(0, paymentState.missing || 0) }]));
                         }}
                         className="mt-3 w-full py-2.5 border-2 border-dashed border-gray-300 rounded-xl text-sm text-gray-400 hover:border-primary-400 hover:text-primary-600 transition-colors"
                       >
@@ -1971,7 +2063,11 @@ export function POSPage() {
 
             {/* Footer */}
             <div className="px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-5 border-t-2 border-gray-100 shrink-0">
-              {checkoutResult ? <div className="flex gap-2">{checkoutResult.error && checkoutResult.receiver && !checkoutResult.sale.isCredit && !checkoutResult.documents.some(document => ['SENDING', 'UNKNOWN', 'REJECTED'].includes(document.status)) && <button disabled={checkoutBusy} onClick={continueEmission} className="flex-1 rounded-xl bg-primary-600 px-4 py-3 font-bold text-white disabled:opacity-50">Continuar emisión</button>}<button disabled={checkoutBusy} onClick={closeCheckout} className="flex-1 rounded-xl border border-slate-200 px-4 py-3 font-bold text-slate-700 disabled:opacity-50">Cerrar</button></div> : <>
+              {checkoutResult ? <div className="flex flex-wrap gap-2">
+                {checkoutResult.error && checkoutResult.receiver && !checkoutResult.sale.isCredit && !checkoutResult.documents.some(document => ['SENDING', 'UNKNOWN', 'REJECTED'].includes(document.status)) && <button disabled={checkoutBusy} onClick={continueEmission} className="w-full rounded-xl bg-amber-500 px-4 py-3 font-bold text-white disabled:opacity-50">Continuar emisión</button>}
+                {ticketDocument && <button type="button" disabled={checkoutBusy} onClick={() => void printTicket()} className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 py-3 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><Printer size={18} aria-hidden="true" /> <span className="whitespace-nowrap"><span className="hidden sm:inline">Imprimir </span>ticket</span></button>}
+                <button ref={newSaleRef} type="button" disabled={checkoutBusy} onClick={startNewSale} className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 py-3 font-bold text-white hover:bg-primary-700 disabled:opacity-50"><ShoppingCart size={18} aria-hidden="true" /> Nueva venta</button>
+              </div> : <>
               {voucherType !== 'NONE' && !isCredit && !fiscalReady && <div className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
                 <p id="checkout-fiscal-block" role="alert">{fiscalBlockReason}</p>
                 <div className="mt-2 flex flex-wrap gap-3">
@@ -1980,17 +2076,24 @@ export function POSPage() {
                 </div>
               </div>}
               {voucherType !== 'NONE' && (isCredit || fiscalReady) && recipientFormError(recipient, total) && <p className="mb-3 text-sm text-amber-800" role="status">{recipientFormError(recipient, total)}</p>}
+              {/* Always visible next to the button: what was received and the change, or what is missing. */}
+              {!isCredit && <div className="mb-2.5 flex items-center justify-between gap-3 text-sm">
+                <span className="text-gray-500">{paymentState.received !== undefined ? <>Recibido <strong className="text-gray-800">S/ {paymentState.received.toFixed(2)}</strong></> : 'Pago'}</span>
+                <span className={`font-bold ${paymentState.tone === 'change' ? 'text-blue-700' : paymentState.tone === 'complete' ? 'text-green-700' : paymentState.tone === 'missing' ? 'text-orange-700' : 'text-red-700'}`}>{paymentState.text}</span>
+              </div>}
+              {isCredit && creditNameMissing && <p className="mb-2.5 text-sm text-orange-800">Falta el nombre de la cuenta de crédito.</p>}
               <button
                 onClick={confirmSale}
                 aria-describedby={voucherType !== 'NONE' && !isCredit && !fiscalReady ? 'checkout-fiscal-block' : undefined}
-                disabled={checkoutBusy || showNewClient || (isCredit && !!creditPayment.error) || (voucherType !== 'NONE' && (!!productBillingError || !!recipientFormError(recipient, total) || (!isCredit && !fiscalReady)))}
-                className={`w-full py-4 text-white rounded-xl disabled:opacity-50 font-bold text-lg transition-colors shadow-sm flex items-center justify-center gap-2 ${
+                disabled={confirmDisabled}
+                className={`w-full py-3.5 sm:py-4 text-white rounded-xl disabled:opacity-50 font-bold text-base sm:text-lg whitespace-nowrap transition-colors shadow-sm flex items-center justify-center gap-2 ${
                   isCredit ? 'bg-orange-500 hover:bg-orange-600' : 'bg-primary-600 hover:bg-primary-700'
                 }`}
               >
                 {isCredit ? <Landmark size={20} /> : <CreditCard size={20} />}
-                {checkoutBusy ? 'Procesando…' : isCredit ? `Registrar a Crédito · S/ ${total.toFixed(2)}` : voucherType === 'NONE' ? `Confirmar Venta · S/ ${total.toFixed(2)}` : `Confirmar venta y emitir · S/ ${total.toFixed(2)}`}
+                {checkoutBusy ? 'Procesando…' : isCredit ? `Registrar crédito · S/ ${total.toFixed(2)}` : voucherType === 'NONE' ? `Confirmar venta · S/ ${total.toFixed(2)}` : `Emitir ${voucherType === 'FACTURA' ? 'factura' : 'boleta'} · S/ ${total.toFixed(2)}`}
               </button>
+              <p className="mt-2 hidden text-center text-xs text-gray-400 sm:block">Enter confirma · Esc cierra</p>
               </>}
             </div>
           </div>
