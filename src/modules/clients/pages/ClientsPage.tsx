@@ -6,12 +6,13 @@ import { Modal } from '../../../shared/components/Modal';
 import { Pagination } from '../../../shared/components/Pagination';
 import { useDebounce } from '../../../shared/hooks/useDebounce';
 import { useDniLookup, useRucLookup } from '../../../shared/hooks/useLookup';
-import { Plus, Search, Edit2, Users, Loader2 } from 'lucide-react';
+import { Plus, Search, Edit2, Users, Loader2, Power, Trash2 } from 'lucide-react';
 import type { Client } from '../../../shared/types';
 import { clientService } from '../services/clientService';
 import { ExportClientStatementButton } from '../../credits/components/ExportClientStatementButton';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../../app/providers/AuthProvider';
+import { ClientRemovalDialog, type ClientRemovalMode } from '../components/ClientRemovalDialog';
 
 export function ClientsPage() {
   const { selectedBranch, user } = useAuth();
@@ -21,6 +22,8 @@ export function ClientsPage() {
   const debouncedSearch = useDebounce(search);
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<Client | null>(null);
+  const [removal, setRemoval] = useState<{ client: Client; mode: ClientRemovalMode } | null>(null);
+  const isAdmin = user?.role === 'ADMIN';
 
   // Incluye inactivos para poder reactivarlos (el POS y las cotizaciones solo listan activos).
   const { data, isLoading } = useClientsIncludingInactive({ page, limit: 20, search: debouncedSearch });
@@ -100,6 +103,12 @@ export function ClientsPage() {
     } catch { /* el hook ya muestra el error */ }
   };
 
+  // Reactivar no necesita revisión; inactivar y eliminar pasan por el diálogo que revisa la deuda.
+  const toggleActive = (client: Client) => {
+    if (client.isActive === false) updateClient.mutate({ id: client.id, data: { isActive: true } });
+    else setRemoval({ client, mode: 'deactivate' });
+  };
+
   const clients = data?.data || [];
   const total = data?.total || 0;
 
@@ -112,7 +121,11 @@ export function ClientsPage() {
     { key: 'actions', header: 'Acciones', render: (item: Client) => (
       <div className="flex items-center gap-2">
         {canViewCreditStatements && <ExportClientStatementButton client={item} variant="icon" />}
-        <WriteAccess><button onClick={() => openEdit(item)} className="p-1.5 text-blue-600 hover:text-blue-800 rounded hover:bg-blue-50" title="Editar" aria-label={`Editar ${item.name}`}><Edit2 size={16} /></button></WriteAccess>
+        <WriteAccess>
+          <button onClick={() => openEdit(item)} className="p-1.5 text-blue-600 hover:text-blue-800 rounded hover:bg-blue-50" title="Editar" aria-label={`Editar ${item.name}`}><Edit2 size={16} /></button>
+          <button onClick={() => toggleActive(item)} disabled={updateClient.isPending} className={`p-1.5 rounded disabled:opacity-50 ${item.isActive ? 'text-amber-600 hover:bg-amber-50' : 'text-primary-600 hover:bg-primary-50'}`} title={item.isActive ? 'Inactivar' : 'Reactivar'} aria-label={`${item.isActive ? 'Inactivar' : 'Reactivar'} a ${item.name}`}><Power size={16} /></button>
+          {isAdmin && <button onClick={() => setRemoval({ client: item, mode: 'delete' })} className="p-1.5 text-red-600 hover:text-red-800 rounded hover:bg-red-50" title="Eliminar" aria-label={`Eliminar a ${item.name}`}><Trash2 size={16} /></button>}
+        </WriteAccess>
       </div>
     )},
   ];
@@ -163,7 +176,14 @@ export function ClientsPage() {
               {canViewCreditStatements && <ExportClientStatementButton client={client} variant="icon" />}
               <WriteAccess><button onClick={() => openEdit(client)} className="flex items-center justify-center gap-1.5 flex-1 py-2 text-xs font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors">
                 <Edit2 size={13} /> Editar
-              </button></WriteAccess>
+              </button>
+              <button onClick={() => toggleActive(client)} disabled={updateClient.isPending} className={`flex items-center justify-center gap-1.5 flex-1 py-2 text-xs font-medium rounded-lg transition-colors disabled:opacity-50 ${client.isActive ? 'text-amber-700 bg-amber-50 hover:bg-amber-100' : 'text-primary-700 bg-primary-50 hover:bg-primary-100'}`} aria-label={`${client.isActive ? 'Inactivar' : 'Reactivar'} a ${client.name}`}>
+                <Power size={13} /> {client.isActive ? 'Inactivar' : 'Reactivar'}
+              </button>
+              {isAdmin && <button onClick={() => setRemoval({ client, mode: 'delete' })} className="flex items-center justify-center px-3 py-2 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors" title="Eliminar" aria-label={`Eliminar a ${client.name}`}>
+                <Trash2 size={13} />
+              </button>}
+              </WriteAccess>
             </div>
           </div>
         ))}
@@ -174,6 +194,7 @@ export function ClientsPage() {
         <DataTable columns={columns} data={clients} isLoading={isLoading} />
       </div>
 
+      <ClientRemovalDialog client={removal?.client ?? null} mode={removal?.mode ?? 'deactivate'} onClose={() => setRemoval(null)} />
       <Pagination page={page} totalPages={Math.ceil(total / 20)} onPageChange={setPage} />
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={editing ? 'Editar Cliente' : 'Nuevo Cliente'}>
         <form onSubmit={handleSubmit} className="space-y-4">
