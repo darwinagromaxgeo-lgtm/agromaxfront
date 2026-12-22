@@ -6,31 +6,40 @@ import { summarizeCash, type CashSummary } from '../utils/cashSummary';
 export { cashCategoryLabels } from '../utils/cashLabels';
 export const money = (value: number) => `S/ ${value.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export function CashMethodBreakdown({ methods }: { methods: CashSummary['methods'] }) {
+type CashMethodRow = CashSummary['methods'][number];
+
+/** Cash shows what is physically left in the drawer (opening included); digital methods show their own net. */
+export function methodBalance(method: Pick<CashMethodRow, 'isCash' | 'net'>, openingBalance: number) {
+  return method.isCash ? Math.round((openingBalance + method.net) * 100) / 100 : method.net;
+}
+
+export function CashMethodBreakdown({ methods, openingBalance }: { methods: CashSummary['methods']; openingBalance: number }) {
   return <div className="rounded-xl border border-gray-200">
     {/* Phones: one card per method so no column is cut off. */}
-    <ul className="divide-y divide-gray-100 sm:hidden" aria-label="Movimientos por método de pago, sin incluir el saldo de apertura">
+    <ul className="divide-y divide-gray-100 sm:hidden" aria-label="Movimientos por método de pago">
       {methods.map(method => <li key={method.key} className="p-3 text-sm">
         <p className="font-semibold text-gray-800">{method.name}</p>
-        <dl className="mt-2 grid grid-cols-3 gap-2 text-xs">
+        <dl className="mt-2 grid grid-cols-2 gap-2 text-xs">
+          {method.isCash && <div><dt className="text-gray-500">Apertura</dt><dd className="mt-0.5 font-semibold tabular-nums text-gray-800">{money(openingBalance)}</dd></div>}
           <div><dt className="text-gray-500">Ingresos</dt><dd className="mt-0.5 font-semibold tabular-nums text-primary-700">{money(method.income)}</dd></div>
           <div><dt className="text-gray-500">Egresos de caja</dt><dd className="mt-0.5 font-semibold tabular-nums text-red-700">{money(method.expense)}</dd></div>
-          <div><dt className="text-gray-500">Neto</dt><dd className="mt-0.5 font-bold tabular-nums text-gray-900">{money(method.net)}</dd></div>
+          <div><dt className="text-gray-500">{method.isCash ? 'Queda en caja' : 'Total recibido'}</dt><dd className="mt-0.5 font-bold tabular-nums text-gray-900">{money(methodBalance(method, openingBalance))}</dd></div>
         </dl>
       </li>)}
     </ul>
     <div className="hidden overflow-x-auto sm:block">
       <table className="w-full text-sm">
-        <caption className="sr-only">Movimientos por método de pago, sin incluir el saldo de apertura</caption>
+        <caption className="sr-only">Movimientos por método de pago. En efectivo, el saldo incluye la apertura.</caption>
         <thead className="bg-gray-50 text-gray-600"><tr>
-          <th className="px-4 py-3 text-left">Método</th><th className="px-4 py-3 text-right">Ingresos</th>
-          <th className="px-4 py-3 text-right">Egresos de caja</th><th className="px-4 py-3 text-right">Movimiento neto</th>
+          <th className="px-4 py-3 text-left">Método</th><th className="px-4 py-3 text-right">Apertura</th><th className="px-4 py-3 text-right">Ingresos</th>
+          <th className="px-4 py-3 text-right">Egresos de caja</th><th className="px-4 py-3 text-right">Saldo</th>
         </tr></thead>
         <tbody className="divide-y divide-gray-100">{methods.map(method => <tr key={method.key}>
           <td className="px-4 py-3 font-semibold text-gray-800">{method.name}</td>
+          <td className="whitespace-nowrap px-4 py-3 text-right text-gray-700">{method.isCash ? money(openingBalance) : '—'}</td>
           <td className="whitespace-nowrap px-4 py-3 text-right text-primary-700">{money(method.income)}</td>
           <td className="whitespace-nowrap px-4 py-3 text-right text-red-700">{money(method.expense)}</td>
-          <td className="whitespace-nowrap px-4 py-3 text-right font-semibold text-gray-900">{money(method.net)}</td>
+          <td className="whitespace-nowrap px-4 py-3 text-right font-semibold text-gray-900">{money(methodBalance(method, openingBalance))}{method.isCash && <span className="block text-[11px] font-medium text-gray-500">queda en caja</span>}</td>
         </tr>)}</tbody>
       </table>
     </div>
@@ -69,7 +78,7 @@ export function CashHistoryBreakdown({ register, summary }: { register: CashRegi
       <div><dt className="font-semibold text-gray-800">Saldo general de esta caja</dt><dd className="mt-1 font-bold">{money(register.closingBalance ?? summary.balance)}</dd><p className="mt-1 text-xs text-gray-500">Apertura + ingresos − egresos de caja, incluidos los métodos digitales.</p></div>
     </dl>
     {summary.unclassifiedCount > 0 && <p className="text-xs text-amber-800">Hay {summary.unclassifiedCount} movimiento(s) con método sin identificar. Pueden afectar el cálculo de efectivo.</p>}
-    <CashMethodBreakdown methods={register.cashCount?.methods ?? summary.methods} />
+    <CashMethodBreakdown methods={register.cashCount?.methods ?? summary.methods} openingBalance={register.openingBalance} />
   </section>;
 }
 
@@ -137,12 +146,15 @@ export function CashOverview({ register, actions }: { register: CashRegister; ac
         const Icon = method.isCash ? Banknote : CreditCard;
         return <div key={method.key || '__unknown'} className={`rounded-xl border p-3 ${method.isCash ? 'border-primary-200 bg-primary-50' : 'border-gray-200 bg-gray-50'}`}>
           <div className="flex items-center gap-2 text-sm font-semibold text-gray-800"><Icon size={15} /><span>{method.name}</span></div>
-          <p className="mt-2 text-lg font-bold tabular-nums text-gray-950">{money(method.net)}</p>
-          <p className="mt-1 text-xs text-gray-600">Cobrado {money(method.income)} · Pagado {money(method.expense)}</p>
-          <p className="mt-1 text-xs font-medium text-gray-500">Movimiento neto · sin apertura</p>
+          <p className="mt-2 text-lg font-bold tabular-nums text-gray-950">{money(methodBalance(method, register.openingBalance))}</p>
+          {method.isCash
+            ? <><p className="mt-1 text-xs font-semibold text-primary-800">Queda en caja</p>
+              <p className="mt-1 text-xs text-gray-600">Apertura {money(register.openingBalance)} + cobrado {money(method.income)} − pagado {money(method.expense)}</p></>
+            : <><p className="mt-1 text-xs font-semibold text-gray-600">Total del día</p>
+              <p className="mt-1 text-xs text-gray-600">Cobrado {money(method.income)} · Pagado {money(method.expense)}</p></>}
         </div>;
       })}</div>
-      <details className="mt-4 border-t border-gray-100 pt-3"><summary className="cursor-pointer text-xs font-semibold text-primary-700">Ver desglose de ingresos y egresos</summary><div className="mt-3"><CashMethodBreakdown methods={summary.methods} /></div></details>
+      <details className="mt-4 border-t border-gray-100 pt-3"><summary className="cursor-pointer text-xs font-semibold text-primary-700">Ver desglose de ingresos y egresos</summary><div className="mt-3"><CashMethodBreakdown methods={summary.methods} openingBalance={register.openingBalance} /></div></details>
     </div>}
     <CashCountResult register={register} />
   </section>;

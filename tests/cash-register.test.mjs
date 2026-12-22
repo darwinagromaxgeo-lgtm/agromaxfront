@@ -111,6 +111,16 @@ test('the visible overview shows physical money, its source and separately label
   for (const label of ['Efectivo esperado', 'Saldo general', 'Cobros de ventas', 'Abonos de créditos', 'Yape', '120.00', '170.00']) assert.ok(html.includes(label), label);
 });
 
+test('cash spent beyond the day sales shows what is left in the drawer, never the bare negative net', () => {
+  const { CashOverview, methodBalance } = loadComponent('../src/modules/cash-register/components/CashOverview.tsx');
+  const entries = [entry('1', 2529, 'Efectivo'), entry('2', 600, 'Efectivo', { type: 'EXPENSE', category: 'OPERATING_EXPENSE' }), entry('3', 2200, 'Efectivo', { type: 'EXPENSE', category: 'OPERATING_EXPENSE' }), entry('4', 568, 'Yape')];
+  const html = renderToStaticMarkup(React.createElement(CashOverview, { register: { openingBalance: 579.1, status: 'CLOSED', date: '2026-12-21', entries } }));
+  assert.ok(html.includes('Queda en caja')); assert.ok(html.includes('308.10'));
+  assert.doesNotMatch(html, /-\s*S\/\s*271|S\/\s*-271/);
+  assert.equal(methodBalance({ isCash: true, net: -271 }, 579.1), 308.1);
+  assert.equal(methodBalance({ isCash: false, net: 568 }, 579.1), 568);
+});
+
 test('historic closures without a physical count remain identified and a new count displays its actual difference', () => {
   const { CashCountResult } = loadComponent('../src/modules/cash-register/components/CashOverview.tsx');
   const old = renderToStaticMarkup(React.createElement(CashCountResult, { register: { status: 'CLOSED' } }));

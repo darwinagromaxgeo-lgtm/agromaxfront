@@ -31,7 +31,7 @@ export function CashCloseForm({ register, pending, onSubmit }: {
       <p className="mt-1 text-2xl font-bold text-primary-900">{money(summary.expectedCash)}</p>
       <p className="mt-1 text-xs text-primary-800">Incluye la apertura de {money(register.openingBalance)}.</p>
     </div>
-    <CashMethodBreakdown methods={summary.methods} />
+    <CashMethodBreakdown methods={summary.methods} openingBalance={register.openingBalance} />
     {summary.unclassifiedCount > 0 && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Identifica el método de {summary.unclassifiedCount} movimiento(s) antes de cerrar.</p>}
     <div><label htmlFor="cash-counted" className="mb-1 block text-sm font-semibold text-gray-800">Efectivo contado (S/)</label>
       <input id="cash-counted" type="number" min="0" step="0.01" required value={counted} onChange={e => setCounted(e.target.value)} placeholder="0.00" className="w-full rounded-xl border border-gray-300 px-4 py-3 text-xl font-bold text-gray-900" /></div>
