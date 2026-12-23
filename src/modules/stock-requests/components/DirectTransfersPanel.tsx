@@ -7,6 +7,7 @@ import type { Company, Product } from '../../../shared/types';
 import { useStockAvailability } from '../hooks/useStockRequests';
 import { useBranchTransferOptions, useBranchTransfers, useCreateBranchTransfer } from '../hooks/useBranchTransfers';
 import type { BranchTransfer, BranchTransferPayload } from '../services/branchTransferService';
+import { BranchTransferHistoryEntry } from './BranchTransferHistoryEntry';
 
 type Row = { productId: string; quantity: string };
 const amount = (value: number) => value.toLocaleString('es-PE', { maximumFractionDigits: 6 });
@@ -116,9 +117,29 @@ export function DirectTransfersPanel({ companies, products, initialCompanyId }: 
       {error && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     </section>
     <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-4"><h2 className="font-bold text-gray-900">Historial de transferencias directas</h2><div className="flex gap-2"><select aria-label="Sucursal del historial de transferencias" value={filterBranch} onChange={event => { setFilterBranch(event.target.value); setPage(1); }} className="min-w-0 rounded-lg border border-gray-200 p-2 text-sm">{user?.role === 'ADMIN' && <option value="">Todas las sucursales</option>}{historyBranches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select><button onClick={() => void history.refetch()} aria-label="Actualizar transferencias" className="rounded-lg border border-gray-200 p-2 text-gray-600"><RefreshCw size={16} /></button></div></div>
-      {history.isLoading ? <p className="p-5 text-sm text-gray-500">Cargando transferencias...</p> : history.isError ? <p role="alert" className="p-5 text-sm text-red-700">No se pudo cargar el historial. Vuelve a actualizar.</p> : !history.data?.total ? <p className="p-8 text-center text-sm text-gray-500">Todavía no hay transferencias directas en esta vista.</p> : <div className="divide-y divide-gray-100">{history.data.data.map(transfer => <article key={transfer.id} className="p-4"><div className="flex flex-wrap justify-between gap-2"><p className="font-bold text-gray-900">{transfer.fromBranchName} → {transfer.toBranchName}</p><span className="rounded-full bg-primary-50 px-2.5 py-1 text-xs font-bold text-primary-800">Completada · {transfer.reference}</span></div><p className="mt-1 text-xs text-gray-500">{new Date(transfer.createdAt).toLocaleString('es-PE', { timeZone: 'America/Lima' })} · {transfer.transferredByName} · {transfer.companyName}</p><ul className="mt-3 space-y-2">{transfer.items.map(item => <li key={item.productId} className="rounded-lg bg-gray-50 p-3 text-sm"><p className="font-semibold text-gray-800">{item.productName} · {amount(item.quantity)} {item.unit}</p><p className="mt-1 text-xs text-gray-600">Origen {amount(item.sourcePrevious)} → {amount(item.sourceCurrent)} · Destino {amount(item.destinationPrevious)} → {amount(item.destinationCurrent)}</p>{item.lots.length > 0 && <p className="mt-1 text-xs text-gray-500">Lotes: {item.lots.map(lot => `${lot.lotNumber} (${amount(lot.quantity)})`).join(', ')}</p>}</li>)}</ul>{transfer.notes && <p className="mt-3 whitespace-pre-line text-sm text-gray-600">{transfer.notes}</p>}</article>)}</div>}
-      <div className="px-4"><Pagination page={page} totalPages={Math.ceil((history.data?.total || 0) / 20)} onPageChange={setPage} /></div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-4">
+        <div>
+          <h2 className="font-bold text-gray-900">Historial de transferencias directas</h2>
+          <p className="mt-1 text-xs text-gray-600">Los saldos corresponden al momento de cada traslado.</p>
+        </div>
+        <div className="flex min-w-0 max-w-full gap-2">
+          <select aria-label="Sucursal del historial de transferencias" value={filterBranch} onChange={event => { setFilterBranch(event.target.value); setPage(1); }} className="min-w-0 rounded-lg border border-gray-200 p-2 text-sm">
+            {user?.role === 'ADMIN' && <option value="">Todas las sucursales</option>}
+            {historyBranches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+          </select>
+          <button type="button" onClick={() => void history.refetch()} aria-label="Actualizar transferencias" className="shrink-0 rounded-lg border border-gray-200 p-2 text-gray-600"><RefreshCw size={16} /></button>
+        </div>
+      </div>
+      {history.isLoading ? <p className="p-5 text-sm text-gray-500">Cargando transferencias...</p> : history.isError ? (
+        <p role="alert" className="p-5 text-sm text-red-700">No se pudo cargar el historial. Vuelve a actualizar.</p>
+      ) : !history.data?.data.length ? (
+        <p className="p-8 text-center text-sm text-gray-500">Todavía no hay transferencias directas en esta vista.</p>
+      ) : (
+        <div className="divide-y divide-gray-100">
+          {history.data.data.map(transfer => <BranchTransferHistoryEntry key={transfer.id} transfer={transfer} />)}
+        </div>
+      )}
+      <div className="px-4 pb-2"><Pagination page={page} totalPages={Math.ceil((history.data?.total || 0) / 20)} onPageChange={setPage} /></div>
     </section>
   </div>;
 }
