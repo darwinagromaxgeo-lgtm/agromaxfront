@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { usePriceTiers, useCreatePriceTier, useUpdatePriceTier, useRemovePriceTier } from '../hooks/usePriceTiers';
+import { Badge } from '../../../shared/components/Badge';
+import { Button } from '../../../shared/components/Button';
 import { DataTable } from '../../../shared/components/DataTable';
 import { Modal } from '../../../shared/components/Modal';
 import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
+import { PageHeader } from '../../../shared/components/PageHeader';
 import { Edit2, Plus, Power, Tag, Trash2 } from 'lucide-react';
 import type { PriceTier } from '../../../shared/types';
 import { purchaseMarkup } from '../utils/purchaseMarkup';
@@ -47,7 +50,7 @@ export function PriceTiersPage() {
   const actions = (tier: PriceTier) => {
     const statusLabel = tier.isActive ? 'Inactivar' : 'Reactivar';
     return (
-      <div className="flex shrink-0 items-center justify-end gap-0.5">
+      <div className="ml-auto flex shrink-0 items-center justify-end gap-0.5">
         <button type="button" onClick={() => openEdit(tier)} className={`${actionButton} ${neutralAction}`} title="Editar" aria-label={`Editar ${tier.name}`}>
           <Edit2 size={16} aria-hidden="true" />
         </button>
@@ -68,49 +71,72 @@ export function PriceTiersPage() {
     );
   };
 
+  const identity = (tier: PriceTier, showDescription = false) => (
+    <div className="flex min-w-0 items-center gap-3">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-700">
+        <Tag size={16} aria-hidden="true" />
+      </span>
+      <div className="min-w-0 [overflow-wrap:anywhere]">
+        <div className="font-semibold text-gray-900">{tier.name}</div>
+        {showDescription && tier.description && <p className="mt-0.5 text-xs leading-relaxed text-gray-600">{tier.description}</p>}
+      </div>
+    </div>
+  );
+
+  const status = (tier: PriceTier) => (
+    <Badge tone={tier.isActive ? 'success' : 'neutral'} className="shrink-0">
+      {tier.isActive ? 'Activo' : 'Inactivo'}
+    </Badge>
+  );
+
+  const margin = (tier: PriceTier) => <Badge tone="info" className="tabular-nums">{percentFor(tier)} %</Badge>;
+
   const columns = [
-    { key: 'name', header: 'Nombre' },
-    { key: 'description', header: 'Descripción' },
-    { key: 'priority', header: 'Prioridad' },
-    { key: 'purchaseMarkupPercent', header: 'Margen en compras', render: (item: PriceTier) => `${percentFor(item)} %` },
-    { key: 'isActive', header: 'Estado', render: (item: PriceTier) => <span className={`px-2 py-1 rounded-full text-xs ${item.isActive ? 'bg-primary-100 text-primary-800' : 'bg-red-100 text-red-800'}`}>{item.isActive ? 'Activo' : 'Inactivo'}</span> },
+    { key: 'name', header: 'Rango de precio', wrap: true, className: 'xl:w-[22%]', render: identity },
+    {
+      key: 'description', header: 'Descripción', wrap: true, className: 'xl:w-[30%]',
+      render: (tier: PriceTier) => <span className="text-gray-600 [overflow-wrap:anywhere]">{tier.description || '—'}</span>,
+    },
+    { key: 'purchaseMarkupPercent', header: 'Margen en compras', headerClassName: 'xl:whitespace-nowrap', render: margin },
+    { key: 'priority', header: 'Prioridad', className: 'tabular-nums' },
+    { key: 'isActive', header: 'Estado', render: status },
     { key: 'actions', header: 'Acciones', headerClassName: 'text-right', className: 'w-1', render: actions },
   ];
 
+  const mobileCard = (tier: PriceTier) => (
+    <div className="rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
+      <div className="flex items-start justify-between gap-3">
+        {identity(tier, true)}
+        {status(tier)}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-gray-100 pt-2">
+        <dl className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-gray-600">
+          <div className="flex items-center gap-1.5">
+            <dt>Margen en compras</dt>
+            <dd>{margin(tier)}</dd>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <dt>Prioridad</dt>
+            <dd className="font-medium tabular-nums text-gray-800">{tier.priority}</dd>
+          </div>
+        </dl>
+        {actions(tier)}
+      </div>
+    </div>
+  );
+
   return (
     <div>
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
-        <h1 className="text-2xl font-bold text-gray-800 flex items-center gap-2"><Tag size={24} /> Rangos de Precio</h1>
-        <button onClick={openCreate} className="flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700"><Plus size={18} /> Nuevo Rango</button>
-      </div>
-
-      {/* Mobile cards */}
-      <div className="lg:hidden space-y-2">
-        {isLoading ? (
-          <div className="py-16 text-center text-gray-400 text-sm">Cargando...</div>
-        ) : list.length === 0 ? (
-          <div className="py-16 text-center"><Tag size={36} className="mx-auto mb-2 text-gray-200" /><p className="text-sm text-gray-400">Sin rangos de precio</p></div>
-        ) : list.map((tier: PriceTier) => (
-          <div key={tier.id} className="flex items-start justify-between gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-semibold text-gray-800">{tier.name}</span>
-                <span className="text-xs text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded font-mono">P{tier.priority}</span>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${tier.isActive ? 'bg-primary-100 text-primary-800' : 'bg-red-100 text-red-800'}`}>
-                  {tier.isActive ? 'Activo' : 'Inactivo'}
-                </span>
-              </div>
-              {tier.description && <p className="text-xs text-gray-400 mt-0.5 truncate">{tier.description}</p>}
-              <p className="mt-1 text-xs text-gray-600">Margen en compras <strong>{percentFor(tier)} %</strong></p>
-            </div>
-            {actions(tier)}
-          </div>
-        ))}
-      </div>
-
-      {/* Desktop table */}
-      <div className="hidden lg:block">
-        <DataTable columns={columns} data={list} isLoading={isLoading} />
+      <PageHeader title="Rangos de Precio" icon={Tag} actions={<Button icon={Plus} onClick={openCreate}>Nuevo Rango</Button>} />
+      <div className="lg:rounded-xl lg:border lg:border-gray-200 lg:[&_td]:px-2.5 lg:[&_th]:px-2.5 xl:[&_td]:px-5 xl:[&_th]:px-5">
+        <DataTable
+          columns={columns}
+          data={list}
+          isLoading={isLoading}
+          hoverClass="hover:bg-primary-50/40"
+          mobileCard={mobileCard}
+          emptyState={<span className="text-sm text-gray-500">Sin rangos de precio</span>}
+        />
       </div>
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={editing ? 'Editar Rango' : 'Nuevo Rango'}>
         <form onSubmit={handleSubmit} className="space-y-4">
