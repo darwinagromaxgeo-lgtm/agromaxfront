@@ -5,12 +5,6 @@ import { usePurchasePricing, useSetPurchasePriceRounding } from '../../purchases
 import { purchasePriceRoundingLabels, type PurchasePriceRounding } from '../../purchases/utils/purchasePricing';
 import { SettingRow } from './SettingRow';
 
-const examples: Record<PurchasePriceRounding, string> = {
-  EXACT: 'S/ 100.62',
-  DOWN: 'S/ 100',
-  UP: 'S/ 101',
-};
-
 export function PurchasePriceRoundingRow() {
   const pricing = usePurchasePricing();
   const save = useSetPurchasePriceRounding();
@@ -22,7 +16,7 @@ export function PurchasePriceRoundingRow() {
     <SettingRow
       icon={Calculator}
       title="Redondeo de precios de venta"
-      description="Se aplica a los precios sugeridos en Compras para todas las sucursales."
+      description="Redondea el precio sugerido de cada producto en Compras. Aplica a todas las sucursales."
       control={
         pricing.isPending ? <span role="status" className="text-sm text-gray-500">Cargando…</span>
           : !saved ? <Button variant="secondary" size="sm" onClick={() => void pricing.refetch()}>Volver a cargar</Button>
@@ -35,7 +29,7 @@ export function PurchasePriceRoundingRow() {
                 className="min-h-8 rounded-lg border border-gray-300 bg-white px-2 text-sm text-gray-800"
               >
                 {Object.entries(purchasePriceRoundingLabels).map(([value, label]) => (
-                  <option key={value} value={value}>{label} · {examples[value as PurchasePriceRounding]}</option>
+                  <option key={value} value={value}>{label}</option>
                 ))}
               </select>
               <Button
@@ -50,7 +44,7 @@ export function PurchasePriceRoundingRow() {
       }
       footer={saved ? (
         <p className="text-xs text-gray-600">
-          Puedes escribir un precio exacto por producto. Si bajar al sol entero dejaría el precio por debajo del mínimo, se mantiene el importe con decimales.
+          Cada precio sugerido se calcula con el costo y margen del producto. Puedes escribir el precio manualmente. Si redondear hacia abajo dejaría el precio por debajo del mínimo, se conservan los decimales.
         </p>
       ) : pricing.isError ? <p role="alert" className="text-xs text-red-700">No se pudo cargar el redondeo de precios.</p> : undefined}
     />
