@@ -2,8 +2,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supplierService } from '../services/supplierService';
 import toast from 'react-hot-toast';
 
-export function useSuppliers(params?: any) {
-  return useQuery({ queryKey: ['suppliers', params], queryFn: () => supplierService.getAll(params) });
+export function useSuppliers(params?: Parameters<typeof supplierService.getAll>[0], enabled = true) {
+  return useQuery({ queryKey: ['suppliers', params], queryFn: () => supplierService.getAll(params), enabled });
 }
 
 export function useSupplierByRuc() {

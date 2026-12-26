@@ -9,6 +9,7 @@ import { purchaseMarkups } from '../../price-tiers/utils/purchaseMarkup';
 import { useCategories } from '../../categories/hooks/useCategories';
 import { useRucLookup, useTipoCambio } from '../../../shared/hooks/useLookup';
 import { useSupplierByRuc, useCreateSupplier } from '../../suppliers/hooks/useSuppliers';
+import { SupplierNameInput } from '../../suppliers/components/SupplierNameInput';
 import { useCashRegisterToday } from '../../cash-register/hooks/useCashRegister';
 import { useConvertPurchaseOrder, usePurchaseOrder } from '../../purchase-orders/hooks/usePurchaseOrders';
 import { orderConversionError, purchasePrefillFromOrder } from '../../purchase-orders/utils/orderToPurchase';
@@ -19,7 +20,7 @@ import {
   ArrowLeft, ShoppingCart, Trash2, Search, Loader2, DollarSign, PackagePlus,
   FileText, CopyIcon, Dices, Wand2, Building2, Users, CreditCard, Package, Gift, ClipboardCheck, AlertTriangle, Plus,
 } from 'lucide-react';
-import type { Company, Product, Category, PriceTier } from '../../../shared/types';
+import type { Company, Product, Category, PriceTier, Supplier } from '../../../shared/types';
 import toast from 'react-hot-toast';
 
 const IGV_RATE = 0.18;
@@ -401,23 +402,26 @@ function PurchaseForm({ priceTiers }: { priceTiers: PriceTier[] }) {
     } catch { /* error handled by hook */ }
   };
 
+  const selectSupplier = ({ id, businessName, ruc }: Pick<Supplier, 'id' | 'businessName' | 'ruc'>) => {
+    setForm(prev => ({ ...prev, supplier: businessName, supplierId: id, supplierRuc: ruc }));
+    setSupplierLocked(true);
+  };
+
   const handleSupplierLookup = async () => {
     const ruc = form.supplierRuc.trim();
     if (ruc.length !== 11) { toast.error('El RUC debe tener 11 dígitos'); return; }
 
     setSupplierLoading(true);
     try {
-      const localSupplier = await supplierByRuc.mutateAsync(ruc);
-      if (localSupplier) {
-        setForm(prev => ({ ...prev, supplier: localSupplier.businessName, supplierId: localSupplier.id }));
-        setSupplierLocked(true);
-        toast.success('Proveedor encontrado en el sistema');
-        setSupplierLoading(false);
-        return;
-      }
-    } catch { /* not found locally */ }
+      try {
+        const localSupplier = await supplierByRuc.mutateAsync(ruc);
+        if (localSupplier) {
+          selectSupplier(localSupplier);
+          toast.success('Proveedor encontrado en el sistema');
+          return;
+        }
+      } catch { /* not found locally */ }
 
-    try {
       const result = await rucLookup.mutateAsync(ruc);
       if (result.razonSocial) {
         const newSupplier = await createSupplier.mutateAsync({
@@ -425,8 +429,7 @@ function PurchaseForm({ priceTiers }: { priceTiers: PriceTier[] }) {
           businessName: result.razonSocial,
           address: result.direccion || '',
         });
-        setForm(prev => ({ ...prev, supplier: result.razonSocial, supplierId: newSupplier?.id || '' }));
-        setSupplierLocked(true);
+        selectSupplier(newSupplier ?? { id: '', businessName: result.razonSocial, ruc });
         toast.success('Proveedor encontrado en SUNAT y registrado');
       }
     } catch { /* toast handled by hook */ } finally {
@@ -652,31 +655,36 @@ function PurchaseForm({ priceTiers }: { priceTiers: PriceTier[] }) {
                 <label className="block text-xs font-medium text-gray-600 mb-1 flex items-center gap-1">
                   <Users size={12} /> Proveedor
                 </label>
-                <div className="flex flex-wrap sm:flex-nowrap gap-2">
+                <div className="flex flex-wrap gap-2 sm:flex-nowrap lg:flex-wrap xl:flex-nowrap">
                   <input
                     inputMode="numeric"
+                    aria-label="RUC del proveedor"
                     value={form.supplierRuc}
-                    onChange={(e) => { const v = e.target.value.replace(/\D/g, '').slice(0, 11); setForm({ ...form, supplierRuc: v }); if (supplierLocked) clearSupplier(); }}
-                    className="flex-1 min-w-0 sm:flex-none sm:w-36 px-3 py-2 border border-gray-200 rounded-lg text-sm"
+                    onChange={e => {
+                      const supplierRuc = e.target.value.replace(/\D/g, '').slice(0, 11);
+                      setForm(prev => ({ ...prev, supplierRuc }));
+                    }}
+                    readOnly={supplierLocked || supplierLoading}
+                    className="min-w-0 flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm sm:w-36 sm:flex-none lg:flex-1 xl:flex-none"
                     placeholder="RUC (11 dígitos)"
                     maxLength={11}
                   />
                   <button
                     type="button"
                     onClick={handleSupplierLookup}
-                    disabled={form.supplierRuc.length !== 11 || supplierLoading}
+                    disabled={form.supplierRuc.length !== 11 || supplierLocked || supplierLoading}
+                    aria-label="Buscar proveedor por RUC"
                     className="px-3 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 text-sm"
                   >
                     {supplierLoading ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
                     Buscar
                   </button>
-                  <input
+                  <SupplierNameInput
                     value={form.supplier}
-                    onChange={(e) => setForm({ ...form, supplier: e.target.value })}
-                    className={`basis-full sm:basis-auto sm:flex-1 min-w-0 px-3 py-2 border rounded-lg text-sm ${supplierLocked ? 'bg-primary-50 border-primary-300' : 'border-gray-200'}`}
-                    placeholder="Nombre del proveedor"
-                    readOnly={supplierLocked}
-                    required
+                    onChange={supplier => setForm(prev => ({ ...prev, supplier }))}
+                    linked={supplierLocked}
+                    lookupPending={supplierLoading}
+                    onSelect={selectSupplier}
                   />
                 </div>
                 {supplierLocked && (
