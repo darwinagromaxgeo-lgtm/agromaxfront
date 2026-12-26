@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Loader2, Search, UserPlus, X } from 'lucide-react';
 import { clientService } from '../../clients/services/clientService';
@@ -39,16 +39,20 @@ export function CheckoutClientPicker({ selected, onSelect, onManual, debt, requi
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  const listId = useId();
   const createClient = useCreateClient();
   useEffect(() => { const timer = setTimeout(() => setQuery(text.trim()), 250); return () => clearTimeout(timer); }, [text]);
   useEffect(() => {
     if (!open) return;
-    const close = (event: MouseEvent) => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
+    const close = (event: MouseEvent) => {
+      if (!box.current?.contains(event.target as Node)) setOpen(false);
+    };
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, [open]);
 
   const searching = query.length >= 2 && !selected;
+  const expanded = open && searching;
   const matches = useQuery({ queryKey: ['clients', 'checkout-search', query], queryFn: () => clientService.getAll({ search: query, limit: 8 }).then(listOf), enabled: searching, staleTime: 30_000 });
   const found = (matches.data || []).filter(client => client.isActive);
   const fullDocument = digits(query) && (query.length === 8 || query.length === 11);
@@ -103,17 +107,19 @@ export function CheckoutClientPicker({ selected, onSelect, onManual, debt, requi
         <button type="button" disabled={disabled} onClick={() => onSelect(undefined)} aria-label="Quitar cliente" title="Quitar cliente" className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700"><X size={16} /></button>
       </div>
     </div> : <>
-      <label className="flex items-center gap-2 rounded-xl border-2 border-gray-200 bg-white px-3 py-2.5 focus-within:border-primary-400 focus-within:ring-2 focus-within:ring-primary-500/30">
+      <label className="dropdown-trigger flex focus-within:border-primary-500 focus-within:ring-2 focus-within:ring-primary-500/25">
         <Search size={16} className="shrink-0 text-gray-400" aria-hidden="true" />
         <input value={text} disabled={disabled} onChange={event => { setText(event.target.value); setOpen(true); setHighlight(0); }} onFocus={() => setOpen(true)} onKeyDown={onKeyDown}
-          role="combobox" aria-expanded={open} aria-label="Buscar cliente por DNI, RUC o nombre" placeholder={requireRuc ? 'RUC o razón social' : 'DNI, RUC o nombre'} autoComplete="off"
+          role="combobox" aria-expanded={expanded} aria-controls={expanded ? listId : undefined}
+          aria-activedescendant={expanded && found[highlight] ? `${listId}-${highlight}` : undefined}
+          aria-label="Buscar cliente por DNI, RUC o nombre" placeholder={requireRuc ? 'RUC o razón social' : 'DNI, RUC o nombre'} autoComplete="off"
           className="min-w-0 flex-1 bg-transparent text-sm focus:outline-none" />
         {digits(text) && docKind(text) && <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] font-bold text-gray-600">{docKind(text)}</span>}
       </label>
-      {open && searching && <div role="listbox" className="absolute left-0 right-0 z-20 mt-1 max-h-72 overflow-y-auto rounded-xl border border-gray-200 bg-white p-1 shadow-xl">
+      {expanded && <div id={listId} role="listbox" aria-label="Clientes encontrados" className="dropdown-panel absolute inset-x-0 z-20 mt-1 max-h-72">
         {matches.isFetching && !found.length && <p className="flex items-center gap-2 px-3 py-2 text-sm text-gray-500"><Loader2 size={14} className="animate-spin" /> Buscando…</p>}
-        {found.map((client, index) => <button key={client.id} type="button" role="option" aria-selected={index === highlight} onMouseEnter={() => setHighlight(index)} onClick={() => choose(client)}
-          className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm ${index === highlight ? 'bg-primary-50' : 'hover:bg-gray-50'}`}>
+        {found.map((client, index) => <button key={client.id} id={`${listId}-${index}`} type="button" role="option" tabIndex={-1} aria-selected={index === highlight} onMouseEnter={() => setHighlight(index)}
+          onMouseDown={event => event.preventDefault()} onClick={() => choose(client)} className="dropdown-option">
           <span className="min-w-0 truncate font-semibold text-gray-800">{client.name}</span>
           <span className="shrink-0 font-mono text-xs text-gray-500">{client.documentNumber || 'Sin doc.'}</span>
         </button>)}

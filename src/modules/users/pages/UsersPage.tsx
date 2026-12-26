@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import React, { useState } from 'react';
 import { useUsers, useCreateUser, useUpdateUser, useChangePassword, useToggleUserStatus } from '../hooks/useUsers';
 import { DataTable } from '../../../shared/components/DataTable';
@@ -247,13 +248,13 @@ export function UsersPage() {
                 className={`flex-1 rounded-lg px-3 py-1.5 text-sm font-semibold sm:flex-none ${statusFilter === value ? 'bg-primary-600 text-white shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>{label}</button>
             ))}
           </div>
-          <select aria-label="Filtrar por rol" value={roleFilter} onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }} className={`${field} h-11 bg-white sm:w-56`}>
+          <SelectField aria-label="Filtrar por rol" value={roleFilter} onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }} className={`${field} h-11 bg-white sm:w-56`}>
             <option value="">Rol: Todos</option>
             <option value="ADMIN">Administrador</option>
             <option value="VENDEDOR">Vendedor</option>
             <option value="CONTABILIDAD">Contabilidad</option>
             <option value="ALMACENERO">Almacenero</option>
-          </select>
+          </SelectField>
           <span className="text-sm text-gray-500 sm:ml-auto" aria-live="polite">{total} {total === 1 ? 'usuario' : 'usuarios'}</span>
         </div>
       </div>
@@ -298,9 +299,9 @@ export function UsersPage() {
           </div>
           <div>
             <label htmlFor="create-role" className={labelClass}>Rol</label>
-            <select id="create-role" aria-label="Rol" value={createForm.role} onChange={(e) => setCreateForm({ ...createForm, role: e.target.value })} className={field}>
+            <SelectField id="create-role" aria-label="Rol" value={createForm.role} onChange={(e) => setCreateForm({ ...createForm, role: e.target.value })} className={field}>
               {ROLE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
+            </SelectField>
           </div>
           {createForm.role === 'VENDEDOR' && <label className="flex items-start gap-3 rounded-lg border border-gray-200 p-3 text-sm text-gray-700"><input type="checkbox" aria-label="Permitir transferencias entre sucursales" checked={createForm.canTransferStock} onChange={event => setCreateForm({ ...createForm, canTransferStock: event.target.checked })} className="mt-0.5" /><span><strong>Permitir transferencias entre sucursales</strong><span className="mt-1 block text-xs text-gray-500">Podrá trasladar productos desde sus sucursales asignadas.</span></span></label>}
         </form>
@@ -331,10 +332,10 @@ export function UsersPage() {
           {editForm.role !== 'ADMIN' && <fieldset className="rounded-lg border border-gray-200 p-3"><legend className="px-1 text-sm font-medium text-gray-700">Sucursales asignadas *</legend>{branchChecklist(editForm.branchIds, id => setEditForm({ ...editForm, branchIds: editForm.branchIds.includes(id) ? editForm.branchIds.filter(item => item !== id) : [...editForm.branchIds, id] }), 'edit-branch')}</fieldset>}
           <div>
             <label htmlFor="edit-role" className={labelClass}>Rol</label>
-            <select id="edit-role" value={editForm.role} disabled={editingSelf} onChange={(e) => setEditForm({ ...editForm, role: e.target.value })} className={field}>
+            <SelectField id="edit-role" value={editForm.role} disabled={editingSelf} onChange={(e) => setEditForm({ ...editForm, role: e.target.value })} className={field}>
               {ROLE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
               {!ROLE_OPTIONS.some(option => option.value === editForm.role) && editForm.role && <option value={editForm.role}>{roleLabel(editForm.role)}</option>}
-            </select>
+            </SelectField>
             {editingSelf && <p className="mt-1 text-xs text-gray-500">No puedes cambiar tu propio rol. Pide a otro administrador que lo haga.</p>}
           </div>
           {editForm.role === 'VENDEDOR' && <label className="flex items-start gap-3 rounded-lg border border-gray-200 p-3 text-sm text-gray-700"><input type="checkbox" aria-label="Permitir transferencias entre sucursales" checked={editForm.canTransferStock} onChange={event => setEditForm({ ...editForm, canTransferStock: event.target.checked })} className="mt-0.5" /><span><strong>Permitir transferencias entre sucursales</strong><span className="mt-1 block text-xs text-gray-500">Podrá trasladar productos desde sus sucursales asignadas.</span></span></label>}

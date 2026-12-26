@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -119,7 +120,7 @@ export function NewDespatchGuidePage() {
         <p className="text-xs text-gray-500">Motivo: Compra. Tu empresa figura como remitente y destinatario; el proveedor queda identificado en la guía.</p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div><label className={label} htmlFor="guide-weight">Peso bruto total</label><input id="guide-weight" type="number" min="0.001" step="0.001" required value={form.grossWeight} onChange={e => set({ grossWeight: e.target.value })} className={input} /></div>
-          <div><label className={label} htmlFor="guide-unit">Unidad de peso</label><select id="guide-unit" value={form.weightUnit} onChange={e => set({ weightUnit: e.target.value })} className={input}><option value="KGM">Kilogramos</option><option value="TNE">Toneladas</option></select></div>
+          <div><label className={label} htmlFor="guide-unit">Unidad de peso</label><SelectField id="guide-unit" value={form.weightUnit} onChange={e => set({ weightUnit: e.target.value })} className={input}><option value="KGM">Kilogramos</option><option value="TNE">Toneladas</option></SelectField></div>
           <div><label className={label} htmlFor="guide-packages">Bultos (opcional)</label><input id="guide-packages" type="number" min="1" step="1" value={form.packages} onChange={e => set({ packages: e.target.value })} className={input} /></div>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -167,7 +168,7 @@ export function NewDespatchGuidePage() {
           {drivers.map((driver, index) => {
             const change = (value: Partial<typeof emptyDriver>) => setDrivers(drivers.map((current, position) => position === index ? { ...current, ...value } : current));
             return <div key={index} className="grid grid-cols-1 gap-3 rounded-lg border border-gray-100 bg-gray-50 p-3 sm:grid-cols-[7rem_9rem_1fr_1fr_9rem_auto]">
-              <div><label className={label}>Documento</label><select aria-label={`Tipo de documento del conductor ${index + 1}`} value={driver.documentType} onChange={e => change({ documentType: e.target.value })} className={input}><option value="1">DNI</option><option value="4">Carné ext.</option><option value="7">Pasaporte</option></select></div>
+              <div><label className={label}>Documento</label><SelectField aria-label={`Tipo de documento del conductor ${index + 1}`} value={driver.documentType} onChange={e => change({ documentType: e.target.value })} className={input}><option value="1">DNI</option><option value="4">Carné ext.</option><option value="7">Pasaporte</option></SelectField></div>
               <div><label className={label}>Número</label><input aria-label={`Documento del conductor ${index + 1}`} required={vehicleRequired} maxLength={15} value={driver.documentNumber} onChange={e => change({ documentNumber: upper(e.target.value) })} className={input} /></div>
               <div><label className={label}>Nombres</label><input aria-label={`Nombres del conductor ${index + 1}`} required={vehicleRequired || !!driver.documentNumber} maxLength={250} value={driver.firstName} onChange={e => change({ firstName: e.target.value.toUpperCase() })} className={input} /></div>
               <div><label className={label}>Apellidos</label><input aria-label={`Apellidos del conductor ${index + 1}`} required={vehicleRequired || !!driver.documentNumber} maxLength={250} value={driver.lastName} onChange={e => change({ lastName: e.target.value.toUpperCase() })} className={input} /></div>

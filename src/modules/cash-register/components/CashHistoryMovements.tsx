@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Search } from 'lucide-react';
@@ -51,10 +52,10 @@ export function CashHistoryMovements({ register, salesOnly }: { register: CashRe
       </label>
       <label className="block text-xs font-semibold text-gray-700">
         Método de pago
-        <select value={method} onChange={event => { setMethod(event.target.value); setPage(1); }} className="mt-1 block w-full rounded-lg border border-gray-200 bg-white p-2 text-sm font-normal">
+        <SelectField value={method} onChange={event => { setMethod(event.target.value); setPage(1); }} className="mt-1 block w-full rounded-lg border border-gray-200 bg-white p-2 text-sm font-normal">
           <option value="">Todos</option>
           {methods.map(payment => <option key={payment.key} value={payment.key}>{payment.name}</option>)}
-        </select>
+        </SelectField>
       </label>
       <label className="flex min-h-9 items-center gap-2 text-xs font-medium text-gray-700">
         <input type="checkbox" checked={showDeleted} onChange={event => { setShowDeleted(event.target.checked); setPage(1); }} className="accent-primary-600" />

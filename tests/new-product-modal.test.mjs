@@ -144,7 +144,8 @@ test('a separate presentation supports standard sizes and custom packaging witho
   await h.change('Nombre y presentación', 'REVIVE XL'); await h.change('Presentación del nuevo producto', '500 ml');
   assert.ok(text(h.tree.root).includes('Se registrará como: REVIVE XL — 500 ml'));
   await h.submit(); assert.equal(h.writes[0].name, 'REVIVE XL — 500 ml'); assert.equal(h.writes[0].presentation, '500 ml');
-  assert.ok(h.tree.root.findByType('datalist').findAllByType('option').some(option => option.props.value === '50 kg'));
+  const presentations = h.tree.root.findByProps({ ariaLabel: 'Presentación del nuevo producto' });
+  assert.ok(presentations.props.options.some(option => option.value === '50 kg'));
 });
 
 test('conflicting name and presentation are rejected even when saving a pending product', async t => {

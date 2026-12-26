@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import { WriteAccess, useAccountingReadOnly } from '../../../shared/components/WriteAccess';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -416,18 +417,18 @@ export function SalesPage() {
       {salesBilling.isError && <p role="alert" className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">No se pudieron consultar los comprobantes. Pulsa Actualizar para recuperar sus estados y archivos.</p>}
       <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         {(activeTab === 'sales' || activeTab === 'boletas' || activeTab === 'facturas') && companyList.length > 1 && (
-          <select value={companyFilter} onChange={(e) => { setCompanyFilter(e.target.value); setPage(1); setBoletaPage(1); setFacturaPage(1); }} className="w-full sm:w-auto px-3 py-2 border rounded-lg text-sm">
+          <SelectField value={companyFilter} onChange={(e) => { setCompanyFilter(e.target.value); setPage(1); setBoletaPage(1); setFacturaPage(1); }} className="w-full sm:w-auto px-3 py-2 border rounded-lg text-sm">
             <option value="">Todas las empresas</option>
             {companyList.map((c: Company) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+          </SelectField>
         )}
         {activeTab === 'loans' && (
-          <select value={loanStatusFilter} onChange={(e) => { setLoanStatusFilter(e.target.value); setLoanPage(1); }} className="w-full sm:w-auto px-3 py-2 border rounded-lg text-sm">
+          <SelectField value={loanStatusFilter} onChange={(e) => { setLoanStatusFilter(e.target.value); setLoanPage(1); }} className="w-full sm:w-auto px-3 py-2 border rounded-lg text-sm">
             <option value="">Todos los estados</option>
             <option value="ACTIVE">Activo</option>
             <option value="PARTIAL">Parcial</option>
             <option value="RETURNED">Devuelto</option>
-          </select>
+          </SelectField>
         )}
         <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
           <input type="date" aria-label="Desde" value={startDate} onChange={(e) => { setStartDate(e.target.value); setPage(1); setBoletaPage(1); setFacturaPage(1); setLoanPage(1); }} className="flex-1 sm:flex-none min-w-[130px] px-3 py-2 border rounded-lg text-sm" />
@@ -857,10 +858,10 @@ export function SalesPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div>
                       <label className="block text-xs text-gray-500 mb-1">Empresa</label>
-                      <select value={item.companyId} onChange={(e) => updateLoanItem(idx, 'companyId', e.target.value)} className="w-full px-2 py-1.5 border rounded text-sm bg-white" required>
+                      <SelectField value={item.companyId} onChange={(e) => updateLoanItem(idx, 'companyId', e.target.value)} className="w-full px-2 py-1.5 border rounded text-sm bg-white" required>
                         <option value="">Seleccionar...</option>
                         {companyList.map((c: Company) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      </select>
+                      </SelectField>
                     </div>
                     <div>
                       <label className="block text-xs text-gray-500 mb-1">Producto</label>

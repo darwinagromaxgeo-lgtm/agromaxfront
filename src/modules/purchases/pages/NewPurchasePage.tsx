@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useUnsavedChanges } from '../../../shared/hooks/useUnsavedChanges';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
@@ -583,10 +584,10 @@ function PurchaseForm({ priceTiers, initialRounding }: { priceTiers: PriceTier[]
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">Empresa</label>
-                <select value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })} disabled={!!convertibleOrder} title={convertibleOrder ? 'La compra es de la misma empresa que la orden' : undefined} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-primary-100 focus:border-primary-400 disabled:bg-gray-50" required>
+                <SelectField value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })} disabled={!!convertibleOrder} title={convertibleOrder ? 'La compra es de la misma empresa que la orden' : undefined} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-primary-100 focus:border-primary-400 disabled:bg-gray-50" required>
                   <option value="">Seleccionar...</option>
                   {companyList.map((c: Company) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+                </SelectField>
               </div>
 
               <div>
@@ -639,13 +640,13 @@ function PurchaseForm({ priceTiers, initialRounding }: { priceTiers: PriceTier[]
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">Tipo</label>
-                <select value={form.documentType} onChange={(e) => setForm({ ...form, documentType: e.target.value as any })} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm">
+                <SelectField value={form.documentType} onChange={(e) => setForm({ ...form, documentType: e.target.value as any })} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm">
                   <option value="FACTURA">Factura</option>
                   <option value="BOLETA">Boleta</option>
                   <option value="GUIA">Guía</option>
                   <option value="NOTA_CREDITO">Nota Crédito</option>
                   <option value="OTRO">Otro</option>
-                </select>
+                </SelectField>
               </div>
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">Serie <span className="text-red-500">*</span></label>
@@ -978,12 +979,12 @@ function PurchaseForm({ priceTiers, initialRounding }: { priceTiers: PriceTier[]
                               {currency === 'USD' ? <DollarSign size={13} /> : null}
                               {currency === 'USD' ? 'Precio en factura (USD)' : 'Precio en factura (S/)'}
                             </span>
-                            <select aria-label="IGV de este producto en la factura" value={isExempt ? item.taxType : 'GRAVADO'} onChange={(e) => updateItem(idx, 'taxType', e.target.value)}
+                            <SelectField aria-label="IGV de este producto en la factura" value={isExempt ? item.taxType : 'GRAVADO'} onChange={(e) => updateItem(idx, 'taxType', e.target.value)}
                               className={`ml-auto mr-2 rounded-lg border px-2 py-1 text-xs font-semibold ${isExempt ? 'border-amber-300 bg-amber-50 text-amber-800' : 'border-gray-200 bg-white text-gray-700'}`}>
                               <option value="GRAVADO">Gravado (con IGV 18%)</option>
                               <option value="EXONERADO">Exonerado (sin IGV)</option>
                               <option value="INAFECTO">Inafecto (sin IGV)</option>
-                            </select>
+                            </SelectField>
                             {currency === 'USD' && (
                               <span className="text-xs font-medium text-blue-600 bg-white border border-blue-200 px-2.5 py-0.5 rounded-full">
                                 {exchangeRate ? `T.C. S/ ${exchangeRate.toFixed(4)}` : (tipoCambioMutation.isPending ? 'Cargando T.C...' : 'T.C. no disponible')}
@@ -1273,20 +1274,20 @@ function PurchaseForm({ priceTiers, initialRounding }: { priceTiers: PriceTier[]
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Categoría</label>
-            <select value={newProduct.categoryId} onChange={(e) => setNewProduct({ ...newProduct, categoryId: e.target.value })} className="w-full px-3 py-2 border rounded-lg text-sm" required>
+            <SelectField value={newProduct.categoryId} onChange={(e) => setNewProduct({ ...newProduct, categoryId: e.target.value })} className="w-full px-3 py-2 border rounded-lg text-sm" required>
               <option value="">Seleccionar...</option>
               {categories.map((c: Category) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+            </SelectField>
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Unidad</label>
-            <select value={newProduct.unit} onChange={(e) => setNewProduct({ ...newProduct, unit: e.target.value })} className="w-full px-3 py-2 border rounded-lg text-sm">
+            <SelectField value={newProduct.unit} onChange={(e) => setNewProduct({ ...newProduct, unit: e.target.value })} className="w-full px-3 py-2 border rounded-lg text-sm">
               <option value="unidad">Unidad</option>
               <option value="kg">Kilogramo</option>
               <option value="litro">Litro</option>
               <option value="saco">Saco</option>
               <option value="caja">Caja</option>
-            </select>
+            </SelectField>
           </div>
           <button type="submit" disabled={createProduct.isPending} className="w-full py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium disabled:opacity-50">
             {createProduct.isPending ? 'Creando...' : 'Crear Producto'}

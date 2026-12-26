@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import { restrictedBillingProducts } from '../../../shared/utils/productBilling';
 import { useUnsavedChanges } from '../../../shared/hooks/useUnsavedChanges';
 import { useState, useMemo, useEffect, useRef } from 'react';
@@ -1633,7 +1634,7 @@ export function POSPage() {
             <div className="p-6 space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">Cliente</label>
-                <select
+                <SelectField
                   value={quoteClientId}
                   onChange={(e) => {
                     setQuoteClientId(e.target.value);
@@ -1644,7 +1645,7 @@ export function POSPage() {
                 >
                   <option value="">— Cliente ocasional —</option>
                   {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+                </SelectField>
               </div>
               {!quoteClientId && (
                 <div>

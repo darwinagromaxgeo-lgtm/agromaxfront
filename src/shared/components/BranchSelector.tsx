@@ -98,7 +98,7 @@ export function BranchSelector({ branches, selectedBranch, onSelect }: BranchSel
       </button>
 
       {isOpen && (
-        <div className="absolute -right-12 top-full z-50 mt-3 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-xl shadow-gray-900/10 sm:right-0">
+        <div className="dropdown-panel absolute -right-12 top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] sm:right-0">
           <div className="border-b border-gray-100 px-4 py-3">
             <p id={`${listId}-label`} className="text-sm font-semibold text-gray-800">Cambiar sucursal</p>
             <p className="mt-0.5 text-xs text-gray-400">
@@ -140,7 +140,7 @@ export function BranchSelector({ branches, selectedBranch, onSelect }: BranchSel
                     close();
                     if (!isSelected) onSelect(branch.id);
                   }}
-                  className={`flex w-full items-center gap-3 rounded-xl p-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-300 ${isSelected ? 'bg-primary-50 text-primary-800' : 'text-gray-700 hover:bg-gray-50 focus:bg-gray-50'}`}
+                  className="dropdown-option focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-300"
                 >
                   <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${isSelected ? 'bg-primary-100 text-primary-600' : 'bg-gray-100 text-gray-400'}`}>
                     <Building2 size={19} aria-hidden="true" />

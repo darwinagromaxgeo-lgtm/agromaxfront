@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import type { Company } from '../../../shared/types';
 import type { useStockAdjustmentSession } from '../hooks/useStockAdjustmentSession';
@@ -8,10 +9,10 @@ export function StockAdjustmentCompany({ session, companies, onChange }: { sessi
   if (companies.length === 1) return null;
   return <label className="block text-sm font-medium text-gray-700 mb-4">
     Empresa
-    <select value={session.companyId} onChange={event => onChange(event.target.value)} disabled={session.pending} required className="mt-1 w-full px-3 py-2.5 border border-gray-200 rounded-xl bg-white">
+    <SelectField value={session.companyId} onChange={event => onChange(event.target.value)} disabled={session.pending} required className="mt-1 w-full px-3 py-2.5 border border-gray-200 rounded-xl bg-white">
       <option value="">Seleccionar empresa...</option>
       {companies.map(company => <option key={company.id} value={company.id}>{company.name}</option>)}
-    </select>
+    </SelectField>
   </label>;
 }
 

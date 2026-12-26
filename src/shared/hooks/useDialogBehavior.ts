@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react';
 
-const FOCUSABLE = 'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), iframe, [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]):not([aria-hidden="true"]), textarea:not([disabled]), iframe, [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
 const stack: symbol[] = [];
 let locks = 0;
 let previousOverflow = '';
@@ -33,7 +33,7 @@ export function useDialogBehavior(open: boolean, containerRef: RefObject<HTMLEle
     const container = containerRef.current;
     if (container && !container.contains(document.activeElement)) {
       const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-      const field = focusFirstField && !coarse ? container.querySelector<HTMLElement>('input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])') : null;
+      const field = focusFirstField && !coarse ? container.querySelector<HTMLElement>('input:not([disabled]):not([type="hidden"]), select:not([disabled]):not([aria-hidden="true"]), textarea:not([disabled]), button[role="combobox"]:not([disabled])') : null;
       (field || container).focus({ preventScroll: true });
     }
     if (lockScroll) {

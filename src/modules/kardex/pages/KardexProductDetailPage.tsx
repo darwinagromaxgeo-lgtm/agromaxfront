@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import React, { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useKardex } from '../hooks/useKardex';
@@ -265,7 +266,7 @@ function MovementsTab({ productId, companyList, getCompanyName }: TabProps) {
       <div className={`${showFilters ? 'grid' : 'hidden'} lg:grid grid-cols-2 lg:grid-cols-5 gap-3 mb-4`}>
         <div className="col-span-2 lg:col-span-1">
           <label className="block text-xs font-medium text-gray-500 mb-1">Empresa</label>
-          <select
+          <SelectField
             value={companyId}
             onChange={(e) => {
               setCompanyId(e.target.value);
@@ -279,11 +280,11 @@ function MovementsTab({ productId, companyList, getCompanyName }: TabProps) {
                 {c.name}
               </option>
             ))}
-          </select>
+          </SelectField>
         </div>
         <div className="col-span-2 lg:col-span-1">
           <label className="block text-xs font-medium text-gray-500 mb-1">Tipo movimiento</label>
-          <select
+          <SelectField
             value={movementType}
             onChange={(e) => {
               setMovementType(e.target.value);
@@ -300,7 +301,7 @@ function MovementsTab({ productId, companyList, getCompanyName }: TabProps) {
             <option value="TRANSFER_OUT">Transf. salida</option>
             <option value="LOAN_OUT">Préstamo</option>
             <option value="LOAN_RETURN">Dev. préstamo</option>
-          </select>
+          </SelectField>
         </div>
         <div>
           <label className="block text-xs font-medium text-gray-500 mb-1">Desde</label>
@@ -519,7 +520,7 @@ function ByClientTab({ productId, companyList, getCompanyName }: TabProps) {
         </div>
         <div>
           <label className="block text-xs font-medium text-gray-500 mb-1">Empresa</label>
-          <select
+          <SelectField
             value={companyId}
             onChange={(e) => {
               setCompanyId(e.target.value);
@@ -533,7 +534,7 @@ function ByClientTab({ productId, companyList, getCompanyName }: TabProps) {
                 {c.name}
               </option>
             ))}
-          </select>
+          </SelectField>
         </div>
         <div>
           <label className="block text-xs font-medium text-gray-500 mb-1">Desde</label>

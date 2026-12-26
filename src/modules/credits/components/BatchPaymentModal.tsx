@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Modal } from '../../../shared/components/Modal';
 import { AlertCircle, DollarSign, Layers } from 'lucide-react';
@@ -325,7 +326,7 @@ export function BatchPaymentModal({ isOpen, onClose, clientId, clientName, openC
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Método de pago</label>
-            <select
+            <SelectField
               value={paymentMethodId}
               onChange={(e) => setPaymentMethodId(e.target.value)}
               className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
@@ -335,7 +336,7 @@ export function BatchPaymentModal({ isOpen, onClose, clientId, clientName, openC
               {paymentMethods.map((m) => (
                 <option key={m.id} value={m.id}>{m.name}</option>
               ))}
-            </select>
+            </SelectField>
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Notas (opcional)</label>

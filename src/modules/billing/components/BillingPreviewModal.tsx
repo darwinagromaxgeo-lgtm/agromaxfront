@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Download, FileText, Loader2, Printer, ReceiptText, X } from 'lucide-react';
@@ -89,7 +90,7 @@ export function BillingPreviewModal({ isOpen, onClose, document: invoice, exampl
           <div className="flex rounded-xl bg-slate-100 p-1" role="group" aria-label="Formato para descargar o imprimir">
             {(['A4', 'TICKET'] as const).map((value, index) => <button key={value} data-initial-focus={index === 0 ? '' : undefined} aria-pressed={format === value} onClick={() => setFormat(value)} className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${format === value ? 'bg-white text-primary-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>{value === 'A4' ? <FileText size={16} /> : <ReceiptText size={16} />}{value === 'A4' ? 'Hoja A4' : 'Ticket 80 mm'}</button>)}
           </div>
-          {example && onExampleTypeChange ? <label className="flex items-center gap-2 text-xs text-slate-500">Comprobante<select aria-label="Tipo de comprobante de ejemplo" value={invoice.documentType} onChange={event => onExampleTypeChange(event.target.value as BillingPrintDocumentType)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"><option value="BOLETA">Boleta</option><option value="FACTURA">Factura</option><option value="NOTA_VENTA">Nota de venta</option></select></label> : <span className="text-xs text-slate-500">{view.tax} · {view.payment}</span>}
+          {example && onExampleTypeChange ? <label className="flex items-center gap-2 text-xs text-slate-500">Comprobante<SelectField aria-label="Tipo de comprobante de ejemplo" value={invoice.documentType} onChange={event => onExampleTypeChange(event.target.value as BillingPrintDocumentType)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"><option value="BOLETA">Boleta</option><option value="FACTURA">Factura</option><option value="NOTA_VENTA">Nota de venta</option></SelectField></label> : <span className="text-xs text-slate-500">{view.tax} · {view.payment}</span>}
         </div>
         <div className="grid gap-4 px-4 pb-4 sm:px-6 lg:grid-cols-[1.45fr_1fr]">
           {(['A4', 'TICKET'] as const).map(value => <section key={value} aria-label={value === 'A4' ? 'Visualización A4' : 'Visualización ticket'} className={`min-w-0 overflow-hidden rounded-xl border-2 transition ${value === format ? 'border-primary-500' : 'hidden border-slate-200 lg:block'}`}>

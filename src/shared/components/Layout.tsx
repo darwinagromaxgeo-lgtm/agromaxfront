@@ -431,7 +431,7 @@ export function Layout() {
                             const isActive = isActivePath(item.path);
                             return (
                               <Link key={item.path} to={item.path} onClick={close} aria-current={isActive ? 'page' : undefined}
-                                className={`flex items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium transition-colors ${isActive ? 'bg-primary-50 text-primary-700' : 'text-gray-700 hover:bg-gray-100'}`}>
+                                className={`dropdown-option justify-start font-medium ${isActive ? 'bg-primary-100 text-primary-800' : ''}`}>
                                 <Icon size={17} aria-hidden="true" className={isActive ? 'text-primary-600' : 'text-gray-400'} />
                                 {item.label}
                               </Link>
@@ -463,7 +463,7 @@ export function Layout() {
                     </div>
                     <div className="p-2">
                       <button type="button" onClick={() => { close(); requestLogout(); }}
-                        className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-red-50 hover:text-red-600">
+                        className="dropdown-option justify-start font-medium hover:bg-red-50 hover:text-red-600">
                         <LogOut size={17} aria-hidden="true" /> Cerrar sesión
                       </button>
                     </div>

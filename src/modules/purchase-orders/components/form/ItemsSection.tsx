@@ -1,3 +1,4 @@
+import { SelectField } from '../../../../shared/components/SelectField';
 import { Package, Plus, Trash2 } from 'lucide-react';
 import type { Product, PurchaseOrderTaxType } from '../../../../shared/types';
 import { SearchableSelect } from '../../../../shared/components/SearchableSelect';
@@ -74,9 +75,9 @@ export function ItemsSection({ value, onChange, products, knownNames }: {
                 </div>
                 <div>
                   <label htmlFor={`${prefix}-tax`} className={labelClass}>Afectación IGV</label>
-                  <select id={`${prefix}-tax`} value={item.taxType} onChange={(e) => update(item.key, { taxType: asTaxType(e.target.value) })} className={`${inputClass} bg-white`}>
+                  <SelectField id={`${prefix}-tax`} value={item.taxType} onChange={(e) => update(item.key, { taxType: asTaxType(e.target.value) })} className={`${inputClass} bg-white`}>
                     {TAX_TYPES.map(type => <option key={type} value={type}>{TAX_TYPE_LABEL[type]}</option>)}
-                  </select>
+                  </SelectField>
                 </div>
                 <div>
                   <span className={labelClass}>Importe</span>

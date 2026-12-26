@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import { WriteAccess } from '../../../shared/components/WriteAccess';
 import { useState, useMemo, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -259,12 +260,12 @@ export function PurchasesPage() {
               placeholder="Proveedor, RUC o N° de comprobante"
               className="w-full pl-9 pr-3 py-2.5 border border-gray-200 rounded-lg text-sm outline-none focus:border-primary-400 transition-colors" />
           </div>
-          <select value={companyFilter} onChange={e => setCompanyFilter(e.target.value)}
+          <SelectField value={companyFilter} onChange={e => setCompanyFilter(e.target.value)}
             aria-label="Empresa"
             className="col-span-2 lg:w-64 min-w-0 truncate px-3 py-2.5 border border-gray-200 rounded-lg text-sm outline-none focus:border-primary-400">
             <option value="">Todas las empresas</option>
             {companyList.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+          </SelectField>
           <label className="min-w-0 text-[11px] font-medium text-gray-500">
             Emitida desde
             <input type="date" value={dateFrom} max={dateTo || undefined} onChange={e => setDateFrom(e.target.value)}

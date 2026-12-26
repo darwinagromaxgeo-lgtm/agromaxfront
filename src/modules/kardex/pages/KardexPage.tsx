@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useKardex } from '../hooks/useKardex';
@@ -152,10 +153,10 @@ export function KardexPage() {
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
           <div className="col-span-2 lg:col-span-1">
             <label className="block text-xs font-medium text-gray-500 mb-1">Empresa</label>
-            <select value={companyId} onChange={(e) => { setCompanyId(e.target.value); setPage(1); }} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500">
+            <SelectField value={companyId} onChange={(e) => { setCompanyId(e.target.value); setPage(1); }} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500">
               <option value="">Todas</option>
               {companyList.map((c: Company) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+            </SelectField>
           </div>
           <div className="col-span-2 lg:col-span-1">
             <label htmlFor="kardex-product" className="block text-xs font-medium text-gray-500 mb-1">Producto</label>
@@ -173,10 +174,10 @@ export function KardexPage() {
                   if (e.key === 'Enter' && filteredProducts.length === 1) selectProduct(filteredProducts[0].id);
                   if (e.key === 'Escape') selectProduct('');
                 }}
-                className="w-full pl-8 pr-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500"
+                className="dropdown-trigger w-full pl-8"
               />
               {terms.length > 0 && !selectedProductId && (
-                <div className="absolute z-10 w-full mt-1 bg-white border rounded-lg shadow-lg max-h-48 overflow-y-auto">
+                <div className="dropdown-panel absolute z-10 mt-1 max-h-48 w-full">
                   {catalog.isLoading ? (
                     <p role="status" className="px-3 py-2 text-sm text-gray-500">Cargando productos…</p>
                   ) : catalog.isError && !catalog.data ? (
@@ -187,7 +188,7 @@ export function KardexPage() {
                     <p role="status" className="px-3 py-2 text-sm text-gray-500">Sin productos coincidentes</p>
                   ) : filteredProducts.map(p => (
                     <button type="button" key={p.id} onClick={() => selectProduct(p.id)}
-                      className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50 border-b last:border-b-0">
+                      className="dropdown-option">
                       {p.name}
                     </button>
                   ))}
@@ -197,7 +198,7 @@ export function KardexPage() {
           </div>
           <div className="col-span-2 lg:col-span-1">
             <label className="block text-xs font-medium text-gray-500 mb-1">Tipo movimiento</label>
-            <select value={movementType} onChange={(e) => { setMovementType(e.target.value); setPage(1); }} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500">
+            <SelectField value={movementType} onChange={(e) => { setMovementType(e.target.value); setPage(1); }} className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500">
               <option value="">Todos</option>
               <option value="PURCHASE">Compra</option>
               <option value="SALE">Venta</option>
@@ -207,7 +208,7 @@ export function KardexPage() {
               <option value="TRANSFER_OUT">Transf. salida</option>
               <option value="LOAN_OUT">Préstamo</option>
               <option value="LOAN_RETURN">Dev. préstamo</option>
-            </select>
+            </SelectField>
           </div>
           <div>
             <label className="block text-xs font-medium text-gray-500 mb-1">Desde</label>

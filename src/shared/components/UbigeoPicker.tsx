@@ -1,5 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { MapPin, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Check, MapPin, X } from 'lucide-react';
+import { useDropdownPosition } from '../hooks/useDropdownPosition';
 
 /** [code, departamento, provincia, distrito] from the INEI district catalog used by SUNAT. */
 export type UbigeoRow = [string, string, string, string];
@@ -36,6 +38,8 @@ export function UbigeoPicker({ id, value, onChange, required, placeholder = 'Bus
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const results = useRef<HTMLDivElement>(null);
   const selected = useMemo(() => rows.find(row => row[0] === value), [rows, value]);
 
   const matches = useMemo(() => {
@@ -52,8 +56,15 @@ export function UbigeoPicker({ id, value, onChange, required, placeholder = 'Bus
     return scored.sort((a, b) => a.score - b.score || a.row[3].localeCompare(b.row[3])).slice(0, 12).map(item => item.row);
   }, [rows, query]);
 
+  const hasResults = matches.length > 0;
+  const showPanel = open && (hasResults || (normalize(query).length > 1 && rows.length > 0));
+  const position = useDropdownPosition(input, showPanel);
+
   useEffect(() => {
-    const close = (event: MouseEvent) => { if (box.current && !box.current.contains(event.target as Node)) setOpen(false); };
+    const close = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (box.current && !box.current.contains(target) && !results.current?.contains(target)) setOpen(false);
+    };
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, []);
@@ -72,11 +83,12 @@ export function UbigeoPicker({ id, value, onChange, required, placeholder = 'Bus
 
   return <div ref={box} className={`relative ${className}`}>
     <input
+      ref={input}
       id={id}
       autoFocus={open}
       role="combobox"
-      aria-expanded={open && matches.length > 0}
-      aria-controls={listId}
+      aria-expanded={showPanel}
+      aria-controls={hasResults && position ? listId : undefined}
       aria-autocomplete="list"
       autoComplete="off"
       required={required && !value}
@@ -88,19 +100,23 @@ export function UbigeoPicker({ id, value, onChange, required, placeholder = 'Bus
         if (event.key === 'ArrowDown') { event.preventDefault(); setActive(index => Math.min(index + 1, matches.length - 1)); }
         else if (event.key === 'ArrowUp') { event.preventDefault(); setActive(index => Math.max(index - 1, 0)); }
         else if (event.key === 'Enter' && open && matches[active]) { event.preventDefault(); choose(matches[active]); }
-        else if (event.key === 'Escape') setOpen(false);
+        else if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); }
       }}
       onBlur={() => { if (!query && value) setTimeout(() => setOpen(false), 150); }}
-      className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:ring-2 focus:ring-primary-200"
+      className="dropdown-trigger w-full"
     />
-    {open && matches.length > 0 && <ul id={listId} role="listbox" className="absolute z-30 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg">
-      {matches.map((row, index) => <li key={row[0]} role="option" aria-selected={index === active}
-        onMouseDown={event => { event.preventDefault(); choose(row); }} onMouseEnter={() => setActive(index)}
-        className={`flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm ${index === active ? 'bg-primary-50' : ''}`}>
-        <span className="min-w-0"><span className="font-medium text-gray-900">{row[3]}</span> <span className="text-xs text-gray-500">{row[2]} · {row[1]}</span></span>
-        <span className="font-mono text-xs text-gray-500">{row[0]}</span>
-      </li>)}
-    </ul>}
-    {open && normalize(query).length > 1 && rows.length > 0 && matches.length === 0 && <p className="absolute z-30 mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-500 shadow-lg">No se encontró ese distrito.</p>}
+    {position && createPortal(
+      <div ref={results} className="dropdown-panel" style={position}>
+        {hasResults ? <ul id={listId} role="listbox" aria-label="Distritos">
+          {matches.map((row, index) => <li key={row[0]} role="option" aria-selected={row[0] === value} data-active={index === active || undefined}
+            onMouseDown={event => event.preventDefault()} onClick={() => choose(row)} className="dropdown-option">
+            <span className="min-w-0"><span className="font-medium">{row[3]}</span> <span className="text-xs text-gray-500">{row[2]} · {row[1]}</span></span>
+            <span className="flex shrink-0 items-center gap-2 font-mono text-xs text-gray-500">
+              {row[0]}{row[0] === value && <Check size={15} aria-hidden="true" className="text-primary-700" />}
+            </span>
+          </li>)}
+        </ul> : <p role="status" className="px-3 py-2 text-xs text-gray-600">No se encontró ese distrito.</p>}
+      </div>, document.body,
+    )}
   </div>;
 }

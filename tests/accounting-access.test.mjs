@@ -55,7 +55,7 @@ async function mount(t,relative,role='CONTABILIDAD',initialRoute='/',receipt=nul
  await act(async()=>{tree=TestRenderer.create(React.createElement(MemoryRouter,{initialEntries:[initialRoute]},React.createElement(QueryClientProvider,{client},name==='ClientCreditDetailPage'?React.createElement(Routes,{},React.createElement(Route,{path:'/credits/client/:clientId',element:React.createElement(Component)})):React.createElement(Component))));});
  const settle=async()=>{for(let i=0;i<5;i++)await act(async()=>{await new Promise(r=>setTimeout(r,5));});};await settle();
  t.after(()=>{act(()=>tree.unmount());client.clear();});
- return {tree,reads,writes,downloads,settle,buttons:()=>tree.root.findAllByType('button').map(text)};
+ return {tree,reads,writes,downloads,settle,buttons:()=>tree.root.findAllByType('button').filter(button=>button.props.role!=='combobox').map(text)};
 }
 
 for(const [page,forbidden] of [

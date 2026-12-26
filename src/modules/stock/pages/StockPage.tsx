@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import { WriteAccess } from '../../../shared/components/WriteAccess';
 import React, { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
@@ -367,14 +368,14 @@ export function StockPage() {
                 <>
                   <div className="fixed inset-0 z-30" onClick={() => setShowMoreActions(false)} aria-hidden="true" />
                   <div role="menu" onKeyDown={e => { if (e.key === 'Escape') setShowMoreActions(false); }}
-                    className="absolute right-0 top-full mt-1 z-40 w-60 bg-white border border-gray-200 rounded-xl shadow-lg py-1">
+                    className="dropdown-panel absolute right-0 top-full z-40 mt-1 w-60">
                     <button role="menuitem" type="button" onClick={() => { setShowMoreActions(false); setImportCompanyId(companyId); setImportRows([]); setShowImportModal(true); }}
-                      className="w-full flex items-center gap-2 px-4 py-3 text-sm text-gray-700 hover:bg-gray-50 text-left">
+                      className="dropdown-option justify-start">
                       <FileSpreadsheet size={15} className="text-emerald-600" /> Importar stock desde Excel
                     </button>
                     {activeTab === 'inventory' && (
                       <button role="menuitem" type="button" onClick={() => { setShowMoreActions(false); openTransfer(); }}
-                        className="w-full flex items-center gap-2 px-4 py-3 text-sm text-gray-700 hover:bg-gray-50 text-left">
+                        className="dropdown-option justify-start">
                         <ArrowRightLeft size={15} className="text-blue-600" /> Transferir entre empresas
                       </button>
                     )}
@@ -918,16 +919,16 @@ export function StockPage() {
         <form onSubmit={handleTransfer} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div><label className="block text-sm font-medium text-gray-700 mb-1">Desde</label>
-              <select value={transferForm.fromCompanyId} onChange={(e) => setTransferForm({ ...transferForm, fromCompanyId: e.target.value })} className="w-full px-3 py-2 border rounded-lg" required>
+              <SelectField value={transferForm.fromCompanyId} onChange={(e) => setTransferForm({ ...transferForm, fromCompanyId: e.target.value })} className="w-full px-3 py-2 border rounded-lg" required>
                 <option value="">Seleccionar...</option>
                 {companyList.map((c: Company) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              </SelectField>
             </div>
             <div><label className="block text-sm font-medium text-gray-700 mb-1">Hacia</label>
-              <select value={transferForm.toCompanyId} onChange={(e) => setTransferForm({ ...transferForm, toCompanyId: e.target.value })} className="w-full px-3 py-2 border rounded-lg" required>
+              <SelectField value={transferForm.toCompanyId} onChange={(e) => setTransferForm({ ...transferForm, toCompanyId: e.target.value })} className="w-full px-3 py-2 border rounded-lg" required>
                 <option value="">Seleccionar...</option>
                 {companyList.filter((c: Company) => c.id !== transferForm.fromCompanyId).map((c: Company) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              </SelectField>
             </div>
           </div>
           <div>
@@ -1030,10 +1031,10 @@ export function StockPage() {
           {/* Company */}
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Empresa destino *</label>
-            <select value={importCompanyId} onChange={e => setImportCompanyId(e.target.value)} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm" required>
+            <SelectField value={importCompanyId} onChange={e => setImportCompanyId(e.target.value)} className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm" required>
               <option value="">Seleccionar empresa...</option>
               {companyList.map((c: Company) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+            </SelectField>
           </div>
 
           {/* File drop zone */}

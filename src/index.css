@@ -22,10 +22,6 @@ body {
 }
 
 @layer base {
-  /* Native selects render grey in Chromium; keep every form control on the same white surface. */
-  select {
-    background-color: #fff;
-  }
   input[type='checkbox'],
   input[type='radio'] {
     accent-color: rgb(var(--primary-600));
@@ -37,6 +33,35 @@ body {
 }
 
 @layer components {
+  .dropdown-trigger {
+    @apply min-h-8 min-w-0 items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-left text-sm text-gray-800 transition-colors;
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/40 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  button.dropdown-trigger {
+    display: inline-flex;
+  }
+  .dropdown-trigger[aria-expanded='true'] {
+    @apply border-primary-500 ring-2 ring-primary-500/25;
+  }
+  .dropdown-trigger[aria-invalid='true'] {
+    @apply border-red-400;
+  }
+  .dropdown-panel {
+    @apply overflow-y-auto overscroll-contain rounded-xl border border-gray-200 bg-white p-1 shadow-card-hover;
+  }
+  .dropdown-option {
+    @apply flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm text-gray-800;
+  }
+  .dropdown-option:hover, .dropdown-option[data-active='true'] {
+    @apply bg-gray-100;
+  }
+  .dropdown-option[aria-selected='true'] {
+    @apply bg-primary-100 text-primary-800;
+  }
+  .dropdown-option[aria-disabled='true'] {
+    @apply cursor-not-allowed bg-transparent text-gray-400;
+  }
+
   /* Shared Modal: bottom sheet / full screen on phones, centered card from `sm`. */
   .modal-panel {
     max-height: 92vh;

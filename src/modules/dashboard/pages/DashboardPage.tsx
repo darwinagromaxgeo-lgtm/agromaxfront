@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import { useAccountingReadOnly } from '../../../shared/components/WriteAccess';
 import { useState, useMemo, type ReactNode } from 'react';
 import { useDashboardSummary, useCreditsSummary, useSalesChart, useCategorySales, useTopSuppliers, useCategorySalesChart, useExchangeRate, usePurchaseByCategory, useFinancialOverview, useCategoryPurchaseChart, useSubcategorySalesChart, useSubcategoryPurchaseChart } from '../hooks/useDashboard';
@@ -778,7 +779,7 @@ export function DashboardPage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end pb-4 mb-4 border-b border-gray-100">
           <div className="flex flex-col gap-1 w-full sm:w-auto sm:flex-1 sm:max-w-[200px]">
             <span className="text-xs font-medium text-gray-500 uppercase tracking-wide">Categoría</span>
-            <select
+            <SelectField
               value={subcatSalesParent}
               onChange={(e) => { setSubcatSalesParent(e.target.value); setDisabledSubcatSales(new Set()); }}
               className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white"
@@ -787,7 +788,7 @@ export function DashboardPage() {
               {parentCategories.map((c: any) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
-            </select>
+            </SelectField>
           </div>
           <div className="flex flex-col gap-1">
             <span className="text-xs font-medium text-gray-500 uppercase tracking-wide">Período</span>
@@ -870,7 +871,7 @@ export function DashboardPage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end pb-4 mb-4 border-b border-gray-100">
           <div className="flex flex-col gap-1 w-full sm:w-auto sm:flex-1 sm:max-w-[200px]">
             <span className="text-xs font-medium text-gray-500 uppercase tracking-wide">Categoría</span>
-            <select
+            <SelectField
               value={subcatPurchaseParent}
               onChange={(e) => { setSubcatPurchaseParent(e.target.value); setDisabledSubcatPurchase(new Set()); }}
               className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 bg-white"
@@ -879,7 +880,7 @@ export function DashboardPage() {
               {parentCategories.map((c: any) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
-            </select>
+            </SelectField>
           </div>
           <div className="flex flex-col gap-1">
             <span className="text-xs font-medium text-gray-500 uppercase tracking-wide">Período</span>

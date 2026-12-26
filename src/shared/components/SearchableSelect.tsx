@@ -1,5 +1,7 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { Check, ChevronDown, X } from 'lucide-react';
+import { useDropdownPosition } from '../hooks/useDropdownPosition';
 
 interface Option { value: string; label: string; sublabel?: string; }
 interface SearchableSelectProps {
@@ -10,137 +12,131 @@ interface SearchableSelectProps {
   required?: boolean;
   className?: string;
   minChars?: number;
-  /** Accessible name when the visible label is not a <label> for this input. */
   ariaLabel?: string;
+  allowCustom?: boolean;
+  invalid?: boolean;
+  maxLength?: number;
+  onSearchChange?: (search: string) => void;
+  selectedLabel?: string;
+  loading?: boolean;
 }
 
-export function SearchableSelect({ options, value, onChange, placeholder = 'Buscar...', required, className = '', minChars = 2, ariaLabel }: SearchableSelectProps) {
+export function SearchableSelect({
+  options, value, onChange, placeholder = 'Buscar...', required, className = '', minChars = 2,
+  ariaLabel, allowCustom = false, invalid, maxLength, onSearchChange, selectedLabel, loading,
+}: SearchableSelectProps) {
   const [search, setSearch] = useState('');
-  const [isOpen, setIsOpen] = useState(false);
-  const [dropdownPos, setDropdownPos] = useState<{ top: number; left: number; width: number } | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const position = useDropdownPosition(input, open);
 
-  const selectedLabel = options.find(o => o.value === value)?.label || '';
-
-  const filtered = search.length >= minChars
-    ? options.filter(o => {
-        const q = search.toLowerCase();
-        return o.label.toLowerCase().includes(q) || (o.sublabel && o.sublabel.toLowerCase().includes(q));
-      })
+  const selected = selectedLabel || options.find(option => option.value === value)?.label || (allowCustom ? value : '');
+  const query = search.trim().toLocaleLowerCase('es');
+  const filtered = open && query.length >= minChars && !loading
+    ? onSearchChange ? options : options.filter(option => option.label.toLocaleLowerCase('es').includes(query) || option.sublabel?.toLocaleLowerCase('es').includes(query))
     : [];
 
-  const updatePosition = useCallback(() => {
-    const rect = inputRef.current?.getBoundingClientRect();
-    if (!rect || !rect.width || rect.bottom <= 0 || rect.top >= window.innerHeight) {
-      setDropdownPos(null);
-      return;
-    }
-    const top = rect.bottom + 4;
-    setDropdownPos(previous => previous?.top === top && previous.left === rect.left && previous.width === rect.width
-      ? previous
-      : { top, left: rect.left, width: rect.width });
-  }, []);
-
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        const dropdown = document.getElementById('ss-dropdown');
-        if (dropdown && dropdown.contains(e.target as Node)) return;
-        setIsOpen(false);
-        if (!value) setSearch('');
-        else setSearch(selectedLabel);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [value, selectedLabel]);
+    if (position && active >= 0) list.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [active, !!position]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-
-    updatePosition();
-    // The panel is rendered in a portal, so track scrolling of any ancestor of the input.
-    const onScroll = (event: Event) => {
-      const target = event.target;
-      if (target === window || target === document || (target instanceof Element && target.contains(inputRef.current))) {
-        updatePosition();
-      }
-    };
-    window.addEventListener('scroll', onScroll, { capture: true, passive: true });
-    window.addEventListener('resize', updatePosition);
-    return () => {
-      window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('resize', updatePosition);
-    };
-  }, [isOpen, updatePosition]);
-
-  const handleFocus = () => {
-    setIsOpen(true);
-    setSearch('');
-    updatePosition();
+  const show = () => {
+    setSearch(allowCustom ? value : '');
+    setActive(-1);
+    setOpen(true);
   };
 
-  const handleSelect = (optionValue: string, label: string) => {
-    onChange(optionValue);
-    setSearch(label);
-    setIsOpen(false);
+  const choose = (option: Option) => {
+    onChange(option.value);
+    setOpen(false);
   };
 
-  const handleClear = () => {
+  const clear = () => {
     onChange('');
+    onSearchChange?.('');
+    input.current?.focus();
     setSearch('');
-    inputRef.current?.focus();
+    setActive(-1);
+    setOpen(true);
   };
 
-  const dropdown = isOpen && dropdownPos ? createPortal(
-    <div
-      id="ss-dropdown"
-      style={{ position: 'fixed', top: dropdownPos.top, left: dropdownPos.left, width: dropdownPos.width, zIndex: 9999 }}
-      className="bg-white border rounded-lg shadow-lg max-h-48 overflow-y-auto"
-    >
-      {search.length < minChars ? (
-        <div className="px-3 py-2 text-xs text-gray-400">Escribe al menos {minChars} caracter{minChars > 1 ? 'es' : ''}...</div>
-      ) : filtered.length === 0 ? (
-        <div className="px-3 py-2 text-xs text-gray-400">Sin resultados</div>
-      ) : (
-        filtered.map(o => (
-          <button
-            key={o.value}
-            type="button"
-            onMouseDown={(e) => { e.preventDefault(); handleSelect(o.value, o.label); }}
-            className={`w-full text-left px-3 py-2 text-sm hover:bg-primary-50 ${o.value === value ? 'bg-primary-50 font-medium' : ''}`}
-          >
-            <div>{o.label}</div>
-            {o.sublabel && <div className="text-xs text-gray-400 mt-0.5">{o.sublabel}</div>}
-          </button>
-        ))
-      )}
-    </div>,
-    document.body,
-  ) : null;
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!open) show();
+      else setActive(index => event.key === 'ArrowDown' ? Math.min(filtered.length - 1, index + 1)
+        : index <= 0 ? filtered.length - 1 : index - 1);
+    } else if (event.key === 'Enter' && open && filtered[active]) {
+      event.preventDefault();
+      choose(filtered[active]);
+    }
+  };
 
   return (
-    <div ref={containerRef} className="relative">
-      <div className="relative">
-        <input
-          ref={inputRef}
-          type="text"
-          value={isOpen ? search : selectedLabel}
-          onChange={(e) => { setSearch(e.target.value); setIsOpen(true); if (!e.target.value) onChange(''); }}
-          onFocus={handleFocus}
-          onKeyDown={(e) => { if (e.key === 'Escape' && isOpen) { e.preventDefault(); e.stopPropagation(); setIsOpen(false); } }}
-          placeholder={placeholder}
-          aria-label={ariaLabel}
-          className={`w-full px-2 py-1.5 border rounded text-sm bg-white pr-7 ${className}`}
-          required={required}
-          autoComplete="off"
-        />
-        {value && (
-          <button type="button" onClick={handleClear} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs leading-none">&times;</button>
-        )}
-      </div>
-      {dropdown}
+    <div className="relative" onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+    }}>
+      <input
+        ref={input} type="text" role="combobox" value={open ? search : selected}
+        aria-label={ariaLabel || placeholder} aria-autocomplete="list" aria-expanded={open}
+        aria-controls={open && position ? listId : undefined}
+        aria-activedescendant={open && position && filtered[active] ? `${listId}-${active}` : undefined}
+        aria-invalid={invalid || undefined}
+        onChange={event => {
+          const text = event.target.value;
+          setSearch(text);
+          setActive(-1);
+          setOpen(true);
+          onSearchChange?.(text);
+          if (allowCustom || !text) onChange(text);
+        }}
+        onFocus={show}
+        onClick={() => { if (!open) show(); }}
+        onKeyDown={onKeyDown}
+        placeholder={placeholder} required={required} maxLength={maxLength} autoComplete="off"
+        className={`dropdown-trigger w-full pr-8 ${className}`}
+      />
+      {value ? (
+        <button
+          type="button" onClick={clear} aria-label="Quitar selección" title="Quitar selección"
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-gray-500 hover:bg-gray-100 hover:text-gray-800"
+        >
+          <X size={15} aria-hidden="true" />
+        </button>
+      ) : (
+        <ChevronDown size={16} aria-hidden="true" className={`pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 transition-transform ${open ? 'rotate-180' : ''}`} />
+      )}
+      {open && position && createPortal(
+        <div ref={list} id={listId} role="listbox" aria-label={ariaLabel || placeholder} className="dropdown-panel" style={position}>
+          {filtered.length ? filtered.map((option, index) => (
+            <div
+              key={option.value} id={`${listId}-${index}`} role="option" aria-selected={option.value === value}
+              data-active={index === active || undefined}
+              onMouseDown={event => event.preventDefault()} onClick={() => choose(option)}
+              className="dropdown-option"
+            >
+              <span className="min-w-0 break-words">
+                <span className="block">{option.label}</span>
+                {option.sublabel && <span className="block text-xs text-gray-500">{option.sublabel}</span>}
+              </span>
+              {option.value === value && <Check size={16} aria-hidden="true" className="shrink-0 text-primary-700" />}
+            </div>
+          )) : (
+            <p role="status" className="px-3 py-2 text-xs text-gray-600">
+              {query.length < minChars ? `Escribe al menos ${minChars} ${minChars === 1 ? 'carácter' : 'caracteres' }…`
+                : loading ? 'Buscando…' : allowCustom ? 'Puedes usar el texto ingresado.' : 'Sin resultados'}
+            </p>
+          )}
+        </div>, document.body,
+      )}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import { WriteAccess } from '../../../shared/components/WriteAccess';
 import React, { useMemo, useState } from 'react';
 import { useCredits, useDeleteCredit, useCreditById } from '../hooks/useCredits';
@@ -209,7 +210,7 @@ export function CreditsPage() {
             className="w-full pl-9 pr-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
           />
         </div>
-        <select
+        <SelectField
           value={statusFilter}
           onChange={(e) => {
             setStatusFilter(e.target.value as any);
@@ -222,7 +223,7 @@ export function CreditsPage() {
           <option value="PARTIAL">Parcial</option>
           <option value="PAID">Pagado</option>
           <option value="CANCELLED">Anulado</option>
-        </select>
+        </SelectField>
         <div className="text-sm text-gray-500 ml-auto">
           {groups.length} {groups.length === 1 ? 'cliente' : 'clientes'}
         </div>

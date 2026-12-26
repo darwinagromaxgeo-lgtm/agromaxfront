@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, ArrowRightLeft, CheckCircle2, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useAuth } from '../../../app/providers/AuthProvider';
@@ -102,9 +103,9 @@ export function DirectTransfersPanel({ companies, products, initialCompanyId }: 
       <form onSubmit={event => { event.preventDefault(); if (valid) { setReview(true); setError(''); setSaved(null); } }}>
         <fieldset disabled={review || !!pending || mutation.isPending} className="space-y-4 disabled:opacity-75">
           <div className="grid gap-3 sm:grid-cols-3">
-            <label className="text-sm font-semibold text-gray-700">Origen<select aria-label="Sucursal de origen" required value={fromBranchId} onChange={event => { setFromBranchId(event.target.value); if (toBranchId === event.target.value) setToBranchId(''); }} className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm font-normal"><option value="">Seleccionar sucursal</option>{sourceBranches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
-            <label className="text-sm font-semibold text-gray-700">Destino<select aria-label="Sucursal de destino" required value={toBranchId} onChange={event => setToBranchId(event.target.value)} className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm font-normal"><option value="">Seleccionar sucursal</option>{activeBranches.filter(branch => branch.id !== fromBranchId).map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
-            <label className="text-sm font-semibold text-gray-700">Empresa / RUC<select aria-label="Empresa del traslado" required value={companyId} onChange={event => setCompanyId(event.target.value)} className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm font-normal"><option value="">Seleccionar empresa</option>{eligibleCompanies.map(company => <option key={company.id} value={company.id}>{company.name}</option>)}</select></label>
+            <label className="text-sm font-semibold text-gray-700">Origen<SelectField aria-label="Sucursal de origen" required value={fromBranchId} onChange={event => { setFromBranchId(event.target.value); if (toBranchId === event.target.value) setToBranchId(''); }} className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm font-normal"><option value="">Seleccionar sucursal</option>{sourceBranches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</SelectField></label>
+            <label className="text-sm font-semibold text-gray-700">Destino<SelectField aria-label="Sucursal de destino" required value={toBranchId} onChange={event => setToBranchId(event.target.value)} className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm font-normal"><option value="">Seleccionar sucursal</option>{activeBranches.filter(branch => branch.id !== fromBranchId).map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</SelectField></label>
+            <label className="text-sm font-semibold text-gray-700">Empresa / RUC<SelectField aria-label="Empresa del traslado" required value={companyId} onChange={event => setCompanyId(event.target.value)} className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm font-normal"><option value="">Seleccionar empresa</option>{eligibleCompanies.map(company => <option key={company.id} value={company.id}>{company.name}</option>)}</SelectField></label>
           </div>
           {from && to && !eligibleCompanies.length && <p role="alert" className="text-sm text-red-700">Estas sucursales no comparten una empresa habilitada.</p>}
           <div className="space-y-3">{rows.map((row, index) => <TransferRow key={index} row={row} index={index} products={products.filter(product => product.isActive && (product.id === row.productId || !rows.some(other => other.productId === product.id)))} companyId={companyId} fromBranchId={fromBranchId} toBranchId={toBranchId} canRemove={rows.length > 1} onChange={value => setRows(previous => previous.map((item, position) => position === index ? value : item))} onRemove={() => setRows(previous => previous.filter((_, position) => position !== index))} onAvailability={reportAvailability} />)}</div>
@@ -123,10 +124,10 @@ export function DirectTransfersPanel({ companies, products, initialCompanyId }: 
           <p className="mt-1 text-xs text-gray-600">Los saldos corresponden al momento de cada traslado.</p>
         </div>
         <div className="flex min-w-0 max-w-full gap-2">
-          <select aria-label="Sucursal del historial de transferencias" value={filterBranch} onChange={event => { setFilterBranch(event.target.value); setPage(1); }} className="min-w-0 rounded-lg border border-gray-200 p-2 text-sm">
+          <SelectField aria-label="Sucursal del historial de transferencias" value={filterBranch} onChange={event => { setFilterBranch(event.target.value); setPage(1); }} className="min-w-0 rounded-lg border border-gray-200 p-2 text-sm">
             {user?.role === 'ADMIN' && <option value="">Todas las sucursales</option>}
             {historyBranches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-          </select>
+          </SelectField>
           <button type="button" onClick={() => void history.refetch()} aria-label="Actualizar transferencias" className="shrink-0 rounded-lg border border-gray-200 p-2 text-gray-600"><RefreshCw size={16} /></button>
         </div>
       </div>

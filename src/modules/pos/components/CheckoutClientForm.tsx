@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Loader2, Search } from 'lucide-react';
@@ -69,9 +70,9 @@ export function CheckoutClientForm({ onSelect, onCancel }: { onSelect: (client: 
     <p className="text-xs text-gray-600">Se guardará en esta sucursal y quedará seleccionado. Tu carrito se conserva.</p>
     <fieldset disabled={busy} className="space-y-3">
       <label className="block text-sm font-medium text-gray-700">Tipo de documento
-        <select value={docType} onChange={event => { setDocType(event.target.value); setForm(previous => ({ ...previous, documentNumber: '' })); }} className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2">
+        <SelectField value={docType} onChange={event => { setDocType(event.target.value); setForm(previous => ({ ...previous, documentNumber: '' })); }} className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2">
           <option value="DNI">DNI</option><option value="RUC">RUC</option><option value="NONE">Sin documento</option>
-        </select>
+        </SelectField>
       </label>
       {docType !== 'NONE' && <div className="flex items-end gap-2">
         <label className="min-w-0 flex-1 text-sm font-medium text-gray-700">{docType}

@@ -39,7 +39,7 @@ export function HeaderMenu({ label, active = false, button, buttonClassName = ''
       </button>
       {open && (
         <div role="region" aria-label={label}
-          className="absolute right-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-gray-100 bg-white shadow-card-hover">
+          className="dropdown-panel absolute right-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-2rem)]">
           {children(() => setOpen(false))}
         </div>
       )}

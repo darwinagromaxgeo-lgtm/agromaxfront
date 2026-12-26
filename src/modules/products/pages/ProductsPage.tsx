@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useQueryClient, useQueries } from '@tanstack/react-query';
 import { useProducts, useCreateProduct, useUpdateProduct, useDeleteProduct, useProductLots, useCreateProductLot, useUploadProductImage, useUpdateProductLot } from '../hooks/useProducts';
@@ -767,27 +768,27 @@ export function ProductsPage() {
           </div>
           {/* Fila B: orden + unidad + empresa precios */}
           <div className="flex gap-2 flex-wrap sm:flex-nowrap">
-            <select aria-label="Orden de productos" value={sortOrder} onChange={(e) => setParams({ sort: e.target.value === 'asc' ? '' : e.target.value, page: '' })} className="flex-1 min-w-0 px-3 py-2 border rounded-lg text-sm">
+            <SelectField aria-label="Orden de productos" value={sortOrder} onChange={(e) => setParams({ sort: e.target.value === 'asc' ? '' : e.target.value, page: '' })} className="flex-1 min-w-0 px-3 py-2 border rounded-lg text-sm">
               <option value="asc">Nombre A → Z</option>
               <option value="desc">Nombre Z → A</option>
               <option value="recent">Más reciente</option>
-            </select>
-            <select aria-label="Habilitación de comprobantes" value={billingFilter} onChange={e => setParams({ billing: e.target.value, page: '' })} className="flex-1 min-w-0 px-3 py-2 border rounded-lg text-sm">
+            </SelectField>
+            <SelectField aria-label="Habilitación de comprobantes" value={billingFilter} onChange={e => setParams({ billing: e.target.value, page: '' })} className="flex-1 min-w-0 px-3 py-2 border rounded-lg text-sm">
               <option value="">Todos los comprobantes</option>
               <option value="true">Boletas y facturas habilitadas</option>
               <option value="false">Solo nota de venta</option>
-            </select>
+            </SelectField>
             {allUnits.length > 0 && (
-              <select value={unitFilter} onChange={(e) => setParams({ unit: e.target.value, page: '' })} className="flex-1 min-w-0 px-3 py-2 border rounded-lg text-sm">
+              <SelectField value={unitFilter} onChange={(e) => setParams({ unit: e.target.value, page: '' })} className="flex-1 min-w-0 px-3 py-2 border rounded-lg text-sm">
                 <option value="">Todas las unidades</option>
                 {allUnits.map(u => <option key={u.value} value={u.value}>{u.label}</option>)}
-              </select>
+              </SelectField>
             )}
             {branchComps.length > 0 && (
-              <select value={priceCompanyFilter} onChange={(e) => setPriceCompanyFilter(e.target.value)} className="flex-1 min-w-0 px-3 py-2 border rounded-lg text-sm">
+              <SelectField value={priceCompanyFilter} onChange={(e) => setPriceCompanyFilter(e.target.value)} className="flex-1 min-w-0 px-3 py-2 border rounded-lg text-sm">
                 <option value="">Precios de la sucursal</option>
                 {branchComps.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              </SelectField>
             )}
           </div>
         </div>
@@ -1008,7 +1009,7 @@ export function ProductsPage() {
                 const hasSubCats = subCats.length > 0;
                 return (
                   <div className="space-y-2">
-                    <select
+                    <SelectField
                       value={selectedParentCatId}
                       onChange={e => {
                         const pid = e.target.value;
@@ -1020,9 +1021,9 @@ export function ProductsPage() {
                     >
                       <option value="">Seleccionar categoría...</option>
                       {topLevelCats.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select>
+                    </SelectField>
                     {hasSubCats && (
-                      <select
+                      <SelectField
                         value={form.categoryId}
                         onChange={e => setForm(f => ({ ...f, categoryId: e.target.value }))}
                         className="w-full px-3 py-2 border border-indigo-200 bg-indigo-50 rounded-lg text-sm"
@@ -1030,7 +1031,7 @@ export function ProductsPage() {
                       >
                         <option value={selectedParentCatId}>— Sin subcategoría —</option>
                         {subCats.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      </select>
+                      </SelectField>
                     )}
                   </div>
                 );
@@ -1038,13 +1039,13 @@ export function ProductsPage() {
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Unidad</label>
-              <select value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className="w-full px-3 py-2 border rounded-lg" required>
+              <SelectField value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className="w-full px-3 py-2 border rounded-lg" required>
                 <option value="">Seleccionar...</option>
                 <option value="PENDIENTE">Unidad por confirmar</option>
                 {allUnits.map(u => <option key={u.value} value={u.value}>{u.label}</option>)}
-              </select>
+              </SelectField>
             </div>
-            <div><label className="block text-sm font-medium text-gray-700 mb-1">Tipo IGV</label><select value={form.taxType} onChange={(e) => setForm({ ...form, taxType: e.target.value })} className="w-full px-3 py-2 border rounded-lg">{TAX_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select></div>
+            <div><label className="block text-sm font-medium text-gray-700 mb-1">Tipo IGV</label><SelectField value={form.taxType} onChange={(e) => setForm({ ...form, taxType: e.target.value })} className="w-full px-3 py-2 border rounded-lg">{TAX_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</SelectField></div>
           </div>
           <label className="flex items-start gap-3 rounded-lg border border-gray-200 p-3 text-sm cursor-pointer">
             <input type="checkbox" checked={form.billingEnabled} onChange={e => setForm({ ...form, billingEnabled: e.target.checked })} className="mt-1 h-4 w-4 rounded text-primary-600" />
@@ -1145,10 +1146,10 @@ export function ProductsPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Empresa *</label>
-                  <select value={lotForm.companyId} onChange={e => setLotForm(f => ({ ...f, companyId: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm">
+                  <SelectField value={lotForm.companyId} onChange={e => setLotForm(f => ({ ...f, companyId: e.target.value }))} className="w-full px-3 py-2 border rounded-lg text-sm">
                     <option value="">Seleccionar...</option>
                     {branchComps.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
+                  </SelectField>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Nro. de lote *</label>
@@ -1353,9 +1354,9 @@ export function ProductsPage() {
                     <div><label className="block text-sm font-medium text-gray-700 mb-1">Ubicación</label><input value={bp.location} onChange={(e) => updateBulkProduct(idx, 'location', e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm" placeholder="Ej: P 4 (a)" /></div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div><label className="block text-sm font-medium text-gray-700 mb-1">Categoría *</label><select value={bp.categoryId} onChange={(e) => updateBulkProduct(idx, 'categoryId', e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm"><option value="">Seleccionar...</option>{cats.filter((c: any) => c.isActive).map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
-                    <div><label className="block text-sm font-medium text-gray-700 mb-1">Unidad</label><select value={bp.unit} onChange={(e) => updateBulkProduct(idx, 'unit', e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm">{allUnits.map(u => <option key={u.value} value={u.value}>{u.label}</option>)}</select></div>
-                    <div><label className="block text-sm font-medium text-gray-700 mb-1">Tipo IGV</label><select value={bp.taxType} onChange={(e) => updateBulkProduct(idx, 'taxType', e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm">{TAX_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select></div>
+                    <div><label className="block text-sm font-medium text-gray-700 mb-1">Categoría *</label><SelectField value={bp.categoryId} onChange={(e) => updateBulkProduct(idx, 'categoryId', e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm"><option value="">Seleccionar...</option>{cats.filter((c: any) => c.isActive).map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</SelectField></div>
+                    <div><label className="block text-sm font-medium text-gray-700 mb-1">Unidad</label><SelectField value={bp.unit} onChange={(e) => updateBulkProduct(idx, 'unit', e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm">{allUnits.map(u => <option key={u.value} value={u.value}>{u.label}</option>)}</SelectField></div>
+                    <div><label className="block text-sm font-medium text-gray-700 mb-1">Tipo IGV</label><SelectField value={bp.taxType} onChange={(e) => updateBulkProduct(idx, 'taxType', e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm">{TAX_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</SelectField></div>
                     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={bp.billingEnabled} onChange={e => updateBulkProduct(idx, 'billingEnabled', e.target.checked)} />Habilitado para boletas y facturas</label>
                   </div>
                   {branchComps.length > 0 && (

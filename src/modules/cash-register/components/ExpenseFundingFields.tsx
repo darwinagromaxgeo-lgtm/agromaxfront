@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import { useId } from 'react';
 import type { CashRegisterEntry } from '../../../shared/types';
 import { money } from './CashOverview';
@@ -18,12 +19,12 @@ export function ExpenseFundingFields({ value, amount, onChange, availableCash, o
   return <fieldset className="space-y-3 rounded-xl border border-gray-200 bg-gray-50 p-3.5">
     <div>
       <label htmlFor={id} className="mb-1 block text-sm font-semibold text-gray-800">Origen del dinero</label>
-      <select id={id} value={value.source} required={!optional} onChange={event => onChange({ ...value, source: event.target.value as ExpenseFundingDraft['source'] })} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm">
+      <SelectField id={id} value={value.source} required={!optional} onChange={event => onChange({ ...value, source: event.target.value as ExpenseFundingDraft['source'] })} className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm">
         <option value="">{optional ? 'Origen sin registrar' : 'Selecciona de dónde salió el dinero'}</option>
         <option value="REGISTER">Caja del día</option>
         <option value="EXTERNAL">Otra caja o fondo</option>
         <option value="MIXED">Parte de esta caja y parte de otra</option>
-      </select>
+      </SelectField>
     </div>
     {nonCashMethod && <p className="text-xs text-gray-600">Pago sin efectivo: elige «Caja del día» si se descuenta del saldo de esta caja, u «Otra caja o fondo» si lo cubrió otra cuenta. El efectivo esperado no cambia.</p>}
     {value.source === 'MIXED' && <label className="block text-sm font-medium text-gray-700">

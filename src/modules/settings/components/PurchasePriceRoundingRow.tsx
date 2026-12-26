@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import { useState } from 'react';
 import { Calculator } from 'lucide-react';
 import { Button } from '../../../shared/components/Button';
@@ -21,7 +22,7 @@ export function PurchasePriceRoundingRow() {
         pricing.isPending ? <span role="status" className="text-sm text-gray-500">Cargando…</span>
           : !saved ? <Button variant="secondary" size="sm" onClick={() => void pricing.refetch()}>Volver a cargar</Button>
             : <div className="flex flex-wrap items-center gap-2">
-              <select
+              <SelectField
                 aria-label="Redondeo de precios de venta"
                 value={selection}
                 onChange={event => setDraft(event.target.value as PurchasePriceRounding)}
@@ -31,7 +32,7 @@ export function PurchasePriceRoundingRow() {
                 {Object.entries(purchasePriceRoundingLabels).map(([value, label]) => (
                   <option key={value} value={value}>{label}</option>
                 ))}
-              </select>
+              </SelectField>
               <Button
                 size="sm"
                 disabled={!draft || draft === saved}

@@ -1,6 +1,8 @@
-import { useEffect, useId, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Search } from 'lucide-react';
 import { useDebounce } from '../../../shared/hooks/useDebounce';
+import { useDropdownPosition } from '../../../shared/hooks/useDropdownPosition';
 import type { Supplier } from '../../../shared/types';
 import { useSuppliers } from '../hooks/useSuppliers';
 
@@ -16,10 +18,12 @@ export function SupplierNameInput({ value, linked, lookupPending, onChange, onSe
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(-1);
+  const anchor = useRef<HTMLInputElement>(null);
   const readOnly = linked || lookupPending;
   const term = value.trim();
   const query = useDebounce(term, 250);
   const expanded = open && !readOnly && term.length >= 2;
+  const position = useDropdownPosition(anchor, expanded);
   const ready = expanded && query === term;
   const matches = useSuppliers({ search: query, limit: 10 }, ready);
   const suppliers = ready ? matches.data?.data ?? [] : [];
@@ -64,13 +68,14 @@ export function SupplierNameInput({ value, linked, lookupPending, onChange, onSe
     <div className="relative min-w-0 basis-full sm:flex-1 sm:basis-auto lg:basis-full xl:basis-auto">
       <Search size={15} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
       <input
+        ref={anchor}
         type="text"
         role="combobox"
         aria-label="Nombre del proveedor"
         aria-autocomplete="list"
         aria-expanded={expanded}
-        aria-controls={expanded ? listId : undefined}
-        aria-activedescendant={activeId}
+        aria-controls={position ? listId : undefined}
+        aria-activedescendant={position ? activeId : undefined}
         autoComplete="off"
         placeholder="Buscar por nombre"
         value={value}
@@ -80,11 +85,11 @@ export function SupplierNameInput({ value, linked, lookupPending, onChange, onSe
         onKeyDown={onKeyDown}
         readOnly={readOnly}
         required
-        className={`w-full rounded-lg border py-2 pl-9 pr-3 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-100 ${linked ? 'border-primary-300 bg-primary-50' : 'border-gray-200'}`}
+        className={`dropdown-trigger w-full pl-9 ${linked ? 'border-primary-300 bg-primary-50' : ''}`}
       />
-      {expanded && (
-        <div className="absolute inset-x-0 top-full z-30 mt-1 rounded-lg border border-gray-200 bg-white shadow-lg">
-          <div id={listId} role="listbox" aria-label="Proveedores registrados" className="max-h-56 overflow-y-auto">
+      {position && createPortal(
+        <div className="dropdown-panel" style={position}>
+          <div id={listId} role="listbox" aria-label="Proveedores registrados">
             {suppliers.map((supplier, index) => (
               <button
                 key={supplier.id}
@@ -95,7 +100,7 @@ export function SupplierNameInput({ value, linked, lookupPending, onChange, onSe
                 aria-selected={index === highlight}
                 onMouseDown={event => event.preventDefault()}
                 onClick={() => choose(supplier)}
-                className={`block w-full break-words px-3 py-2 text-left text-sm ${index === highlight ? 'bg-primary-50' : 'hover:bg-gray-50'}`}
+                className="dropdown-option block break-words"
               >
                 <span className="block font-medium text-gray-800">{supplier.businessName}</span>
                 <span className="block text-xs text-gray-600">RUC {supplier.ruc}</span>
@@ -109,7 +114,7 @@ export function SupplierNameInput({ value, linked, lookupPending, onChange, onSe
                   : 'Sin coincidencias. Puedes escribir el nombre o buscar por RUC.'}
             </p>
           )}
-        </div>
+        </div>, document.body,
       )}
     </div>
   );

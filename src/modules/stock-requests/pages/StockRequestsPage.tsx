@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownToLine,
@@ -261,7 +262,7 @@ function StockRequestsWorkspace() {
           <div className="mb-5 grid gap-4 border border-gray-200 bg-white p-4 shadow-sm md:grid-cols-3 rounded-lg">
             <label className="block">
               <span className="mb-1.5 block text-xs font-semibold uppercase text-gray-500">Empresa / RUC</span>
-              {branchCompanies.length === 1 ? <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">{branchCompanies[0].name}</div> : <select
+              {branchCompanies.length === 1 ? <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">{branchCompanies[0].name}</div> : <SelectField
                 aria-label="Empresa"
                 value={companyId}
                 onChange={(event) => setCompanyId(event.target.value)}
@@ -270,15 +271,15 @@ function StockRequestsWorkspace() {
                 {branchCompanies.map((company) => (
                   <option key={company.id} value={company.id}>{company.name}</option>
                 ))}
-              </select>}
+              </SelectField>}
             </label>
             <label className="block">
               <span className="mb-1.5 block text-xs font-semibold uppercase text-gray-500">Sucursal a consultar</span>
-              <select aria-label="Sucursal a consultar" value={consultedBranchId} onChange={event => setConsultedBranchId(event.target.value)} disabled={branchOptions.isLoading || !companyId}
+              <SelectField aria-label="Sucursal a consultar" value={consultedBranchId} onChange={event => setConsultedBranchId(event.target.value)} disabled={branchOptions.isLoading || !companyId}
                 className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100">
                 <option value="">Todas las sucursales</option>
                 {consultationBranches.map(branch => <option key={branch.branchId} value={branch.branchId}>{branch.branchName}{branch.isCurrent ? ' (actual)' : ''}</option>)}
-              </select>
+              </SelectField>
             </label>
             <label className="block">
               <span className="mb-1.5 block text-xs font-semibold uppercase text-gray-500">Producto</span>
@@ -401,7 +402,7 @@ function StockRequestsWorkspace() {
           <div className="mb-4 flex flex-col gap-3 bg-white p-4 shadow-sm sm:flex-row sm:items-end rounded-lg">
             <label className="block flex-1">
               <span className="mb-1.5 block text-xs font-semibold uppercase text-gray-500">Dirección</span>
-              <select
+              <SelectField
                 value={direction}
                 onChange={(event) => setDirection(event.target.value as DirectionFilter)}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
@@ -409,11 +410,11 @@ function StockRequestsWorkspace() {
                 <option value="all">Todas</option>
                 <option value="outgoing">Solicitadas por esta tienda</option>
                 <option value="incoming">Solicitadas a esta tienda</option>
-              </select>
+              </SelectField>
             </label>
             <label className="block flex-1">
               <span className="mb-1.5 block text-xs font-semibold uppercase text-gray-500">Estado</span>
-              <select
+              <SelectField
                 value={status}
                 onChange={(event) => setStatus(event.target.value as StockRequestStatus | '')}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
@@ -422,7 +423,7 @@ function StockRequestsWorkspace() {
                 {Object.entries(STATUS_LABELS).map(([value, label]) => (
                   <option key={value} value={value}>{label}</option>
                 ))}
-              </select>
+              </SelectField>
             </label>
           </div>
 

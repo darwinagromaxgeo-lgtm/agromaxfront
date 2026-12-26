@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import { WriteAccess, useAccountingReadOnly } from '../../../shared/components/WriteAccess';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
@@ -1213,13 +1214,13 @@ export function AccountsPayablePage() {
           {/* Supplier select */}
           <div>
             <label className="block text-sm font-semibold text-gray-700 mb-2">Proveedor <span className="text-red-500">*</span></label>
-            <select value={createSupplier} onChange={e => { setCreateSupplier(e.target.value); setCreateSelectedIds(new Set()); }}
+            <SelectField value={createSupplier} onChange={e => { setCreateSupplier(e.target.value); setCreateSelectedIds(new Set()); }}
               className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm outline-none focus:border-primary-400 transition-colors" required>
               <option value="">Selecciona un proveedor...</option>
               {Object.entries(supplierOptions).map(([supplier, aps]) => (
                 <option key={supplier} value={supplier}>{supplier} ({aps.length} factura{aps.length>1?'s':''})</option>
               ))}
-            </select>
+            </SelectField>
           </div>
 
           {/* AP list */}

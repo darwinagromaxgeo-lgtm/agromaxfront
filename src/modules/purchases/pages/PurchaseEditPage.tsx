@@ -1,3 +1,4 @@
+import { SelectField } from '../../../shared/components/SelectField';
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { usePurchase, usePurchaseAccountPayable, useUpdatePurchase, useEditPurchaseItems } from '../hooks/usePurchases';
@@ -13,8 +14,9 @@ import {
   ArrowLeft, Save, AlertTriangle, Trash2, Plus, Lock, Dices,
   Building2, FileText, DollarSign, CreditCard, ShoppingCart, Package, Pencil, Check, X, Gift,
 } from 'lucide-react';
-import type { PriceTier, ProductLot } from '../../../shared/types';
-import { productService } from '../../products/services/productService';
+import type { PriceTier, ProductLot, PurchaseItem } from '../../../shared/types';
+import { SearchableSelect } from '../../../shared/components/SearchableSelect';
+import { useDebounce } from '../../../shared/hooks/useDebounce';
 import toast from 'react-hot-toast';
 
 const DOCUMENT_TYPES = ['FACTURA', 'BOLETA', 'GUIA', 'NOTA_CREDITO', 'OTRO'] as const;
@@ -170,52 +172,15 @@ function PurchaseEditForm({ priceTiers, initialRounding }: { priceTiers: PriceTi
   const [newBonif, setNewBonif] = useState<BonifForm>({ productId: '', quantity: 0, lotNumber: '', expirationDate: '' });
   const [bonifSearch, setBonifSearch] = useState('');
   const [bonifSearchLabel, setBonifSearchLabel] = useState('');
-  const [debouncedBonifSearch, setDebouncedBonifSearch] = useState('');
-  const [showBonifResults, setShowBonifResults] = useState(false);
-  const [bonifResults, setBonifResults] = useState<any[]>([]);
-  const [bonifResultsLoading, setBonifResultsLoading] = useState(false);
+  const debouncedBonifSearch = useDebounce(bonifSearch.trim());
+  const bonifMatches = useProducts({ search: debouncedBonifSearch, limit: 20 }, { enabled: showAddBonif && debouncedBonifSearch.length >= 2 });
+  const bonifResults = bonifMatches.data?.data ?? [];
 
-  // Product search for add-item form (server-side, debounced)
   const [productSearch, setProductSearch] = useState('');
   const [productSearchLabel, setProductSearchLabel] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [showProductResults, setShowProductResults] = useState(false);
-  const [productResults, setProductResults] = useState<any[]>([]);
-  const [productResultsLoading, setProductResultsLoading] = useState(false);
-
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(productSearch), 300);
-    return () => clearTimeout(t);
-  }, [productSearch]);
-
-  useEffect(() => {
-    if (debouncedSearch.length < 2) { setProductResults([]); return; }
-    setProductResultsLoading(true);
-    productService.getAll({ search: debouncedSearch, limit: 20 })
-      .then((res: any) => {
-        const list = Array.isArray(res) ? res : res?.data ?? [];
-        setProductResults(list);
-      })
-      .catch(() => setProductResults([]))
-      .finally(() => setProductResultsLoading(false));
-  }, [debouncedSearch, purchase?.items]);
-
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedBonifSearch(bonifSearch), 300);
-    return () => clearTimeout(t);
-  }, [bonifSearch]);
-
-  useEffect(() => {
-    if (debouncedBonifSearch.length < 2) { setBonifResults([]); return; }
-    setBonifResultsLoading(true);
-    productService.getAll({ search: debouncedBonifSearch, limit: 20 })
-      .then((res: any) => {
-        const list = Array.isArray(res) ? res : res?.data ?? [];
-        setBonifResults(list);
-      })
-      .catch(() => setBonifResults([]))
-      .finally(() => setBonifResultsLoading(false));
-  }, [debouncedBonifSearch]);
+  const debouncedSearch = useDebounce(productSearch.trim());
+  const productMatches = useProducts({ search: debouncedSearch, limit: 20 }, { enabled: showAddItem && debouncedSearch.length >= 2 });
+  const productResults = productMatches.data?.data ?? [];
 
   useEffect(() => {
     if (!purchase) return;
@@ -577,7 +542,7 @@ function PurchaseEditForm({ priceTiers, initialRounding }: { priceTiers: PriceTi
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <FieldLabel>Tipo de comprobante</FieldLabel>
-                    <select
+                    <SelectField
                       value={form.documentType}
                       onChange={e => setF({ documentType: e.target.value })}
                       className={inputCls}
@@ -586,7 +551,7 @@ function PurchaseEditForm({ priceTiers, initialRounding }: { priceTiers: PriceTi
                       {DOCUMENT_TYPES.map(t => (
                         <option key={t} value={t}>{t.replace('_', ' ')}</option>
                       ))}
-                    </select>
+                    </SelectField>
                   </div>
                   <div>
                     <FieldLabel>Fecha de emisión</FieldLabel>
@@ -991,56 +956,30 @@ function PurchaseEditForm({ priceTiers, initialRounding }: { priceTiers: PriceTi
               </div>
 
               <div className="p-4 space-y-4">
-                {/* Product search */}
-                <div className="relative">
+                <div>
                   <FieldLabel>Producto</FieldLabel>
-                  <input
-                    type="text"
-                    value={productSearchLabel || productSearch}
-                    onChange={(e) => {
-                      setProductSearch(e.target.value);
+                  <SearchableSelect
+                    ariaLabel="Producto de la compra"
+                    value={newItem.productId}
+                    selectedLabel={productSearchLabel}
+                    placeholder="Buscar producto..."
+                    className={inputCls}
+                    loading={productSearch.trim() !== debouncedSearch || productMatches.isFetching}
+                    options={productResults.map(product => ({
+                      value: product.id, label: product.name,
+                      sublabel: purchase.items.some((item: PurchaseItem) => item.productId === product.id) ? 'Ya en la compra · edítalo arriba' : undefined,
+                    }))}
+                    onSearchChange={text => {
+                      setProductSearch(text);
                       setProductSearchLabel('');
                       setNewItem(prev => ({ ...prev, productId: '', lotNumber: '', expirationDate: '' }));
-                      setShowProductResults(true);
                     }}
-                    onFocus={() => { if (!newItem.productId) setShowProductResults(true); }}
-                    onBlur={() => setTimeout(() => setShowProductResults(false), 150)}
-                    className={inputCls}
-                    placeholder="Escribe 2+ letras para buscar..."
-                    autoComplete="off"
+                    onChange={productId => {
+                      updateNewItem('productId', productId);
+                      setProductSearchLabel(productResults.find(product => product.id === productId)?.name || '');
+                      setProductSearch('');
+                    }}
                   />
-                  {showProductResults && (
-                    <div className="absolute z-50 left-0 right-0 top-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
-                      {productSearch.length < 2 ? (
-                        <div className="px-3 py-2 text-xs text-gray-400">Escribe al menos 2 letras...</div>
-                      ) : productResultsLoading ? (
-                        <div className="px-3 py-2 text-xs text-gray-400">Buscando...</div>
-                      ) : productResults.length === 0 ? (
-                        <div className="px-3 py-2 text-xs text-gray-400">Sin resultados</div>
-                      ) : productResults.map((p: any) => {
-                        const alreadyIn = (purchase?.items ?? []).some((i: any) => i.productId === p.id);
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onMouseDown={() => {
-                              updateNewItem('productId', p.id);
-                              setProductSearchLabel(p.name);
-                              setProductSearch('');
-                              setShowProductResults(false);
-                            }}
-                            className="w-full text-left px-3 py-2 text-sm hover:bg-primary-50"
-                          >
-                            <div className="font-medium">{p.name}</div>
-                            <div className="text-xs text-gray-400 flex items-center gap-2">
-                              {p.category?.name && <span>{p.category.name}</span>}
-                              {alreadyIn && <span className="text-amber-600 font-medium">ya en la compra — edítalo arriba</span>}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
                 </div>
 
                 {/* Quantity + lot */}
@@ -1452,39 +1391,27 @@ function PurchaseEditForm({ priceTiers, initialRounding }: { priceTiers: PriceTi
                 <button type="button" onClick={() => { setShowAddBonif(false); setNewBonif({ productId: '', quantity: 0, lotNumber: '', expirationDate: '' }); setBonifSearch(''); setBonifSearchLabel(''); }} className="text-gray-400 hover:text-gray-600"><X size={15} /></button>
               </div>
               <div className="p-4 space-y-4">
-                <div className="relative">
+                <div>
                   <FieldLabel>Producto</FieldLabel>
-                  <input
-                    type="text"
-                    value={bonifSearchLabel || bonifSearch}
-                    onChange={(e) => { setBonifSearch(e.target.value); setBonifSearchLabel(''); setNewBonif(prev => ({ ...prev, productId: '', lotNumber: '', expirationDate: '' })); setShowBonifResults(true); }}
-                    onFocus={() => { if (!newBonif.productId) setShowBonifResults(true); }}
-                    onBlur={() => setTimeout(() => setShowBonifResults(false), 150)}
+                  <SearchableSelect
+                    ariaLabel="Producto de bonificación"
+                    value={newBonif.productId}
+                    selectedLabel={bonifSearchLabel}
+                    placeholder="Buscar producto..."
                     className={inputCls}
-                    placeholder="Escribe 2+ letras para buscar..."
-                    autoComplete="off"
+                    loading={bonifSearch.trim() !== debouncedBonifSearch || bonifMatches.isFetching}
+                    options={bonifResults.map(product => ({ value: product.id, label: product.name }))}
+                    onSearchChange={text => {
+                      setBonifSearch(text);
+                      setBonifSearchLabel('');
+                      setNewBonif(prev => ({ ...prev, productId: '', lotNumber: '', expirationDate: '' }));
+                    }}
+                    onChange={productId => {
+                      setNewBonif(prev => ({ ...prev, productId }));
+                      setBonifSearchLabel(bonifResults.find(product => product.id === productId)?.name || '');
+                      setBonifSearch('');
+                    }}
                   />
-                  {showBonifResults && (
-                    <div className="absolute z-50 left-0 right-0 top-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
-                      {bonifSearch.length < 2 ? (
-                        <div className="px-3 py-2 text-xs text-gray-400">Escribe al menos 2 letras...</div>
-                      ) : bonifResultsLoading ? (
-                        <div className="px-3 py-2 text-xs text-gray-400">Buscando...</div>
-                      ) : bonifResults.length === 0 ? (
-                        <div className="px-3 py-2 text-xs text-gray-400">Sin resultados</div>
-                      ) : bonifResults.map((p: any) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onMouseDown={() => { setNewBonif(prev => ({ ...prev, productId: p.id })); setBonifSearchLabel(p.name); setBonifSearch(''); setShowBonifResults(false); }}
-                          className="w-full text-left px-3 py-2 text-sm hover:bg-purple-50"
-                        >
-                          <div className="font-medium">{p.name}</div>
-                          {p.category?.name && <div className="text-xs text-gray-400">{p.category.name}</div>}
-                        </button>
-                      ))}
-                    </div>
-                  )}
                 </div>
 
                 <div className="grid grid-cols-3 gap-3">
