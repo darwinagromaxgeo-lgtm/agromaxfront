@@ -17,7 +17,7 @@ interface SearchableSelectProps {
 export function SearchableSelect({ options, value, onChange, placeholder = 'Buscar...', required, className = '', minChars = 2, ariaLabel }: SearchableSelectProps) {
   const [search, setSearch] = useState('');
   const [isOpen, setIsOpen] = useState(false);
-  const [dropdownPos, setDropdownPos] = useState({ top: 0, left: 0, width: 0 });
+  const [dropdownPos, setDropdownPos] = useState<{ top: number; left: number; width: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -31,10 +31,15 @@ export function SearchableSelect({ options, value, onChange, placeholder = 'Busc
     : [];
 
   const updatePosition = useCallback(() => {
-    if (inputRef.current) {
-      const rect = inputRef.current.getBoundingClientRect();
-      setDropdownPos({ top: rect.bottom + 4, left: rect.left, width: rect.width });
+    const rect = inputRef.current?.getBoundingClientRect();
+    if (!rect || !rect.width || rect.bottom <= 0 || rect.top >= window.innerHeight) {
+      setDropdownPos(null);
+      return;
     }
+    const top = rect.bottom + 4;
+    setDropdownPos(previous => previous?.top === top && previous.left === rect.left && previous.width === rect.width
+      ? previous
+      : { top, left: rect.left, width: rect.width });
   }, []);
 
   useEffect(() => {
@@ -52,15 +57,22 @@ export function SearchableSelect({ options, value, onChange, placeholder = 'Busc
   }, [value, selectedLabel]);
 
   useEffect(() => {
-    if (isOpen) {
-      updatePosition();
-      const scrollParent = inputRef.current?.closest('.overflow-y-auto');
-      if (scrollParent) {
-        const onScroll = () => updatePosition();
-        scrollParent.addEventListener('scroll', onScroll);
-        return () => scrollParent.removeEventListener('scroll', onScroll);
+    if (!isOpen) return;
+
+    updatePosition();
+    // The panel is rendered in a portal, so track scrolling of any ancestor of the input.
+    const onScroll = (event: Event) => {
+      const target = event.target;
+      if (target === window || target === document || (target instanceof Element && target.contains(inputRef.current))) {
+        updatePosition();
       }
-    }
+    };
+    window.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    window.addEventListener('resize', updatePosition);
+    return () => {
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', updatePosition);
+    };
   }, [isOpen, updatePosition]);
 
   const handleFocus = () => {
@@ -81,7 +93,7 @@ export function SearchableSelect({ options, value, onChange, placeholder = 'Busc
     inputRef.current?.focus();
   };
 
-  const dropdown = isOpen ? createPortal(
+  const dropdown = isOpen && dropdownPos ? createPortal(
     <div
       id="ss-dropdown"
       style={{ position: 'fixed', top: dropdownPos.top, left: dropdownPos.left, width: dropdownPos.width, zIndex: 9999 }}
