@@ -13,20 +13,24 @@ import { SearchableSelect } from '../../../shared/components/SearchableSelect';
 import {
   Package, ArrowRightLeft, AlertTriangle, Trash2, Plus, ClipboardList, Mic,
   ChevronDown, ChevronUp, Search, CalendarClock, Boxes,
-  FileSpreadsheet, Download, Upload, SlidersHorizontal, Truck, X, MoreHorizontal,
+  FileSpreadsheet, Download, Upload, SlidersHorizontal, Truck, X, MoreHorizontal, Calculator,
 } from 'lucide-react';
 import type { Stock, Company, Product, StockAdjustment, ProductLot } from '../../../shared/types';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { StockCountModal } from '../components/StockCountModal';
 import { StockMovementModal } from '../components/StockMovementModal';
+import { StockValuationPanel } from '../components/StockValuationPanel';
 import { useCategories } from '../../categories/hooks/useCategories';
 import { stockAdjustmentLabel } from '../utils/stockAdjustment';
+import { accessRole } from '../../../shared/utils/accessPolicy';
 
 type ImportRow = { excelName: string; quantity: number; matched: Product | null };
 
 export function StockPage() {
   const { user, selectedBranch } = useAuth();
-  const [activeTab, setActiveTab] = useState<'inventory' | 'lots' | 'adjustments' | 'transfers'>('inventory');
+  const [activeTab, setActiveTab] = useState<'inventory' | 'valuation' | 'lots' | 'adjustments' | 'transfers'>('inventory');
+  const canViewValuation = user?.role === 'ADMIN'
+    || (user?.role !== 'VENDEDOR' && accessRole(user, selectedBranch?.id) === 'CONTABILIDAD');
   const [page, setPage] = useState(1);
   const [companyId, setCompanyId] = useState('');
   const [showTransfer, setShowTransfer] = useState(false);
@@ -327,6 +331,7 @@ export function StockPage() {
 
   const tabs = [
     { id: 'inventory' as const, label: 'Inventario', icon: Package },
+    ...(canViewValuation ? [{ id: 'valuation' as const, label: 'Stock valorizado', icon: Calculator }] : []),
     { id: 'lots' as const, label: 'Lotes', icon: Boxes },
     { id: 'adjustments' as const, label: 'Ajustes', icon: ClipboardList },
     { id: 'transfers' as const, label: 'Transferencias', icon: ArrowRightLeft },
@@ -347,7 +352,7 @@ export function StockPage() {
             Inventario de <span className="font-medium text-gray-700">{selectedBranch?.name || 'la sucursal activa'}</span>
           </p>
         </div>
-        <WriteAccess>
+        {activeTab !== 'valuation' && <WriteAccess>
           <div className="flex flex-wrap items-center gap-2">
             {activeTab === 'inventory' && (
               <>
@@ -390,12 +395,12 @@ export function StockPage() {
               )}
             </div>
           </div>
-        </WriteAccess>
+        </WriteAccess>}
       </div>
 
-      {catalog.isError && <p role="alert" className="mb-3 text-sm text-red-700">No se pudo cargar el catálogo completo para el conteo. <button type="button" onClick={() => catalog.refetch()} className="font-semibold underline">Volver a cargar</button></p>}
+      {activeTab !== 'valuation' && catalog.isError && <p role="alert" className="mb-3 text-sm text-red-700">No se pudo cargar el catálogo completo para el conteo. <button type="button" onClick={() => catalog.refetch()} className="font-semibold underline">Volver a cargar</button></p>}
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+      {activeTab !== 'valuation' && <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
         <div className="bg-white rounded-xl border border-gray-100 shadow-card p-4">
           <div className="flex items-center justify-between mb-1">
             <span className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Productos</span>
@@ -436,7 +441,7 @@ export function StockPage() {
           </div>
           <div className="text-xs text-gray-400 mt-0.5">lotes · próx. 30 días</div>
         </div>
-      </div>
+      </div>}
 
       {/* Tabs — scrollable on mobile */}
       <div className="flex gap-1 mb-4 border-b border-gray-200 overflow-x-auto -mx-4 px-4 lg:mx-0 lg:px-0 scrollbar-hide">
@@ -447,6 +452,15 @@ export function StockPage() {
           </button>
         ); })}
       </div>
+
+      {activeTab === 'valuation' && canViewValuation && selectedBranch && <StockValuationPanel
+        key={selectedBranch.id}
+        branch={selectedBranch}
+        company={companyList.find(company => company.id === companyId)}
+        companies={companyList}
+        categories={categories}
+        onCompanyChange={setCompanyId}
+      />}
 
       {/* Low stock alert banner */}
       {alertList.length > 0 && activeTab === 'inventory' && (() => {

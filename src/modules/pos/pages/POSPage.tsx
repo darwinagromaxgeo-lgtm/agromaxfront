@@ -1,3 +1,4 @@
+import { resolveProductPrice } from '../../../shared/utils/productPrice';
 import { SelectField } from '../../../shared/components/SelectField';
 import { restrictedBillingProducts } from '../../../shared/utils/productBilling';
 import { useUnsavedChanges } from '../../../shared/hooks/useUnsavedChanges';
@@ -15,7 +16,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePOSStock } from '../hooks/usePOSStock';
 import { Banknote, Smartphone, ArrowLeftRight, Wallet, Printer, Search, Plus, Minus, Trash2, Package, X, ShoppingCart, CreditCard, User, Pencil, Tag, ScrollText, Landmark, ChevronDown, LayoutGrid, List, AlertTriangle, RefreshCw, Lock, Unlink, SlidersHorizontal, Building2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import type { Product, ProductPrice, Category, Company, Client, PriceTier, PaymentMethod, CreditAccount, ProductLot, Sale } from '../../../shared/types';
+import type { Product, Category, Company, Client, PriceTier, PaymentMethod, CreditAccount, ProductLot, Sale } from '../../../shared/types';
 import { productLotService } from '../../stock/services/productLotService';
 import { useOpenClientCredits } from '../../credits/hooks/useCredits';
 import { useAuth } from '../../../app/providers/AuthProvider';
@@ -95,22 +96,6 @@ interface CartItem {
 }
 
 const cartTaxType = (value?: string): NonNullable<CartItem['taxType']> => value === 'EXONERADO' || value === 'INAFECTO' ? value : 'GRAVADO';
-
-function resolvePrice(product: Product, tierId: string, companyId: string, branchId?: string): number | undefined {
-  if (!product.prices?.length) return undefined;
-  const branchCompany = product.prices.find((p: ProductPrice) => p.priceTierId === tierId && p.branchId === branchId && p.companyId === companyId);
-  if (branchCompany) return branchCompany.price;
-  const branchGlobal = product.prices.find((p: ProductPrice) => p.priceTierId === tierId && p.branchId === branchId && !p.companyId);
-  if (branchGlobal) return branchGlobal.price;
-  const byCompany = product.prices.find((p: ProductPrice) =>
-    p.priceTierId === tierId && p.companyId === companyId && !p.branchId,
-  );
-  if (byCompany) return byCompany.price;
-  const global = product.prices.find((p: ProductPrice) =>
-    p.priceTierId === tierId && !p.companyId && !p.branchId,
-  );
-  return global?.price;
-}
 
 const BROWSE_LIMIT = 24;
 
@@ -422,7 +407,7 @@ export function POSPage() {
       // Sin permiso para precios manuales: se vuelven a usar los precios configurados.
       setCart(prev => prev.map(item => {
         const product = allProducts.find(p => p.id === item.productId);
-        const price = product ? resolvePrice(product, item.tierOverride || tierId, companyId, selectedBranch?.id) : undefined;
+        const price = product ? resolveProductPrice(product, item.tierOverride || tierId, companyId, selectedBranch?.id) : undefined;
         return price == null ? item : { ...item, unitPrice: price, isCustomPrice: false };
       }));
     }
@@ -479,7 +464,7 @@ export function POSPage() {
         const effectiveTier = item.tierOverride || tierId;
         const product = products.find((p) => p.id === item.productId);
         if (!product) return item;
-        const price = resolvePrice(product, effectiveTier, companyId, selectedBranch?.id);
+        const price = resolveProductPrice(product, effectiveTier, companyId, selectedBranch?.id);
         if (price == null || price === item.unitPrice) return item;
         return { ...item, unitPrice: price };
       }),
@@ -501,7 +486,7 @@ export function POSPage() {
     if (blockedByQuote()) return;
     if (!companyId) { toast.error('Selecciona una empresa'); return; }
     if (!tierId) { toast.error('Selecciona un rango de precio'); return; }
-    const price = resolvePrice(product, tierId, companyId, selectedBranch?.id);
+    const price = resolveProductPrice(product, tierId, companyId, selectedBranch?.id);
     if (price == null) { toast.error(`Sin precio configurado para ${product.name}`); return; }
 
     if (product.tracksLot) {
@@ -545,7 +530,7 @@ export function POSPage() {
 
   const confirmLotAdd = (lot: ProductLot) => {
     if (!lotSelectorProduct) return;
-    const price = resolvePrice(lotSelectorProduct, tierId, companyId, selectedBranch?.id)!;
+    const price = resolveProductPrice(lotSelectorProduct, tierId, companyId, selectedBranch?.id)!;
     setCart(prev => {
       const existing = prev.find(i => i.productId === lotSelectorProduct.id);
       if (existing) {
@@ -620,7 +605,7 @@ export function POSPage() {
         const product = products.find((p) => p.id === i.productId);
         if (!product) return i;
         const useTier = newTierId || tierId;
-        const price = resolvePrice(product, useTier, companyId, selectedBranch?.id);
+        const price = resolveProductPrice(product, useTier, companyId, selectedBranch?.id);
         if (price == null) {
           toast.error('Sin precio configurado para ese rango');
           return i;
@@ -1093,7 +1078,7 @@ export function POSPage() {
             {viewMode === 'list' && (
               <div className="space-y-1.5">
                 {filteredProducts.map((p) => {
-                  const price = tierId && companyId ? resolvePrice(p, tierId, companyId, selectedBranch?.id) : undefined;
+                  const price = tierId && companyId ? resolveProductPrice(p, tierId, companyId, selectedBranch?.id) : undefined;
                   const qty = cartQty(p.id);
                   const stock = stockByProduct[p.id] ?? 0;
                   const available = stock - qty;
@@ -1188,7 +1173,7 @@ export function POSPage() {
             {viewMode === 'grid' && (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] sm:gap-4">
               {filteredProducts.map((p) => {
-                const price = tierId && companyId ? resolvePrice(p, tierId, companyId, selectedBranch?.id) : undefined;
+                const price = tierId && companyId ? resolveProductPrice(p, tierId, companyId, selectedBranch?.id) : undefined;
                 const qty = cartQty(p.id);
                 const stock = stockByProduct[p.id] ?? 0;
                 const available = stock - qty;

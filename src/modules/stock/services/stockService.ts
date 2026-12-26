@@ -1,6 +1,9 @@
 import { api } from '../../../shared/services/api';
 import type { PaginatedResponse, Stock } from '../../../shared/types';
+import type { StockValuationRow } from '../utils/stockValuation';
 export const stockService = {
+  getValuation: (companyId: string): Promise<StockValuationRow[]> =>
+    api.get('/stock/valuation', { params: { companyId } }).then(response => response.data.data),
   getByCompany: (companyId: string, params?: any) => api.get(`/stock/company/${companyId}`, { params }).then((r) => r.data.data),
   getAdjustmentSnapshot: async (companyId: string): Promise<PaginatedResponse<Stock>> => {
     const data: Stock[] = [];

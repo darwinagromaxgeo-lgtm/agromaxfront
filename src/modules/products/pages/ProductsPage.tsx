@@ -13,11 +13,12 @@ import { Modal } from '../../../shared/components/Modal';
 import { Pagination } from '../../../shared/components/Pagination';
 import { useDebounce } from '../../../shared/hooks/useDebounce';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Search, Edit2, Trash2, ChevronDown, ChevronUp, Copy, X, Layers, Download, Upload, Truck, Package, Camera, Image, SlidersHorizontal, Check, Pencil, PowerOff } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, ChevronDown, ChevronUp, Copy, X, Layers, Download, Upload, Truck, Package, Camera, Image, SlidersHorizontal, Check, Pencil, PowerOff, BookOpen } from 'lucide-react';
 import { ProductSuppliersModal } from '../components/ProductSuppliersModal';
 import { ProductCatalogReview } from '../components/ProductCatalogReview';
 import { PendingProductsPanel } from '../components/PendingProductsPanel';
 import { NewProductModal } from '../components/NewProductModal';
+import { CommercialCatalogModal } from '../components/CommercialCatalogModal';
 import { stockService } from '../../stock/services/stockService';
 import toast from 'react-hot-toast';
 import * as XLSX from 'xlsx';
@@ -139,6 +140,7 @@ export function ProductsPage() {
   const [selectedParentCatId, setSelectedParentCatId] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
   const [suppliersTarget, setSuppliersTarget] = useState<Product | null>(null);
+  const [catalogBranchId, setCatalogBranchId] = useState('');
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [bulkProducts, setBulkProducts] = useState<BulkProduct[]>([]);
   const [bulkLoading, setBulkLoading] = useState(false);
@@ -724,11 +726,21 @@ export function ProductsPage() {
         {/* Secondary actions — scrollable on mobile */}
         <div className={`${activeTab === 'pending' ? 'hidden' : 'flex'} gap-2 overflow-x-auto pb-1 -mx-4 px-4 lg:mx-0 lg:px-0 scrollbar-hide`}>
           <button onClick={handleExport} className="flex items-center gap-1.5 px-3 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 text-sm whitespace-nowrap flex-shrink-0"><Download size={15} /> Exportar</button>
+          {selectedBranch && <button type="button" onClick={() => setCatalogBranchId(selectedBranch.id)} className="flex items-center gap-1.5 rounded-lg border border-primary-200 px-3 py-2 text-sm text-primary-700 hover:bg-primary-50 whitespace-nowrap flex-shrink-0"><BookOpen size={15} /> Catálogo PDF</button>}
           {canManageProducts && <button onClick={() => fileInputRef.current?.click()} className="flex items-center gap-1.5 px-3 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 text-sm whitespace-nowrap flex-shrink-0"><Upload size={15} /> Importar</button>}
           {canManageProducts && <button onClick={openBulk} className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm whitespace-nowrap flex-shrink-0"><Layers size={15} /> Carga Masiva</button>}
           <input ref={fileInputRef} type="file" accept=".xlsx,.xls" onChange={handleImport} className="hidden" />
         </div>
       </div>
+
+      {selectedBranch && catalogBranchId === selectedBranch.id && <CommercialCatalogModal
+        branch={selectedBranch}
+        companies={branchComps}
+        categories={cats}
+        tiers={tiers}
+        initialSearch={search}
+        onClose={() => setCatalogBranchId('')}
+      />}
 
       {activeTab === 'pending' ? (selectedBranch ? <PendingProductsPanel key={selectedBranch.id} branch={selectedBranch} companies={branchComps} tiers={tiers} categories={cats} units={allUnits} canManage={canManageProducts} /> : <p className="p-6 text-gray-600">Selecciona una sucursal para revisar sus productos.</p>) : <>
       {data?.data?.some(item => item.catalogStatus === 'PENDING_REVIEW') && <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Hay productos con datos pendientes. Revisa sus motivos en la pestaña «Por completar».</div>}
