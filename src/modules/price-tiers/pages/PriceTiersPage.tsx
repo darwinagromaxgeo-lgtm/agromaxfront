@@ -3,11 +3,13 @@ import { usePriceTiers, useCreatePriceTier, useUpdatePriceTier, useRemovePriceTi
 import { DataTable } from '../../../shared/components/DataTable';
 import { Modal } from '../../../shared/components/Modal';
 import { ConfirmDialog } from '../../../shared/components/ConfirmDialog';
-import { Plus, Tag } from 'lucide-react';
+import { Edit2, Plus, Power, Tag, Trash2 } from 'lucide-react';
 import type { PriceTier } from '../../../shared/types';
 import { purchaseMarkup } from '../utils/purchaseMarkup';
 
 const emptyForm = { name: '', description: '', priority: 0, isActive: true, percentage: '' };
+const actionButton = 'inline-flex size-10 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-50 lg:size-8';
+const neutralAction = 'text-gray-500 hover:bg-gray-100 hover:text-gray-800';
 
 export function PriceTiersPage() {
   const [showModal, setShowModal] = useState(false);
@@ -42,15 +44,29 @@ export function PriceTiersPage() {
     } catch { /* The mutation displays the error. */ }
   };
 
-  const actions = (tier: PriceTier) => (
-    <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm font-semibold">
-      <button type="button" onClick={() => openEdit(tier)} className="py-1 text-primary-700 hover:underline">Editar</button>
-      <button type="button" disabled={updateTier.isPending} onClick={() => updateTier.mutate({ id: tier.id, data: { isActive: !tier.isActive } })} className="py-1 text-gray-700 hover:underline disabled:opacity-50">
-        {tier.isActive ? 'Inactivar' : 'Reactivar'}
-      </button>
-      <button type="button" onClick={() => setRemoving(tier)} className="py-1 text-red-700 hover:underline">Eliminar</button>
-    </div>
-  );
+  const actions = (tier: PriceTier) => {
+    const statusLabel = tier.isActive ? 'Inactivar' : 'Reactivar';
+    return (
+      <div className="flex shrink-0 items-center justify-end gap-0.5">
+        <button type="button" onClick={() => openEdit(tier)} className={`${actionButton} ${neutralAction}`} title="Editar" aria-label={`Editar ${tier.name}`}>
+          <Edit2 size={16} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          disabled={updateTier.isPending}
+          onClick={() => updateTier.mutate({ id: tier.id, data: { isActive: !tier.isActive } })}
+          className={`${actionButton} ${tier.isActive ? neutralAction : 'text-primary-700 hover:bg-primary-50'}`}
+          title={statusLabel}
+          aria-label={`${statusLabel} ${tier.name}`}
+        >
+          <Power size={16} aria-hidden="true" />
+        </button>
+        <button type="button" onClick={() => setRemoving(tier)} className={`${actionButton} text-red-600 hover:bg-red-50`} title="Eliminar" aria-label={`Eliminar ${tier.name}`}>
+          <Trash2 size={16} aria-hidden="true" />
+        </button>
+      </div>
+    );
+  };
 
   const columns = [
     { key: 'name', header: 'Nombre' },
@@ -58,7 +74,7 @@ export function PriceTiersPage() {
     { key: 'priority', header: 'Prioridad' },
     { key: 'purchaseMarkupPercent', header: 'Margen en compras', render: (item: PriceTier) => `${percentFor(item)} %` },
     { key: 'isActive', header: 'Estado', render: (item: PriceTier) => <span className={`px-2 py-1 rounded-full text-xs ${item.isActive ? 'bg-primary-100 text-primary-800' : 'bg-red-100 text-red-800'}`}>{item.isActive ? 'Activo' : 'Inactivo'}</span> },
-    { key: 'actions', header: 'Acciones', render: actions },
+    { key: 'actions', header: 'Acciones', headerClassName: 'text-right', className: 'w-1', render: actions },
   ];
 
   return (
@@ -75,7 +91,7 @@ export function PriceTiersPage() {
         ) : list.length === 0 ? (
           <div className="py-16 text-center"><Tag size={36} className="mx-auto mb-2 text-gray-200" /><p className="text-sm text-gray-400">Sin rangos de precio</p></div>
         ) : list.map((tier: PriceTier) => (
-          <div key={tier.id} className="bg-white rounded-xl border border-gray-200 shadow-sm px-4 py-3 space-y-2">
+          <div key={tier.id} className="flex items-start justify-between gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-semibold text-gray-800">{tier.name}</span>
