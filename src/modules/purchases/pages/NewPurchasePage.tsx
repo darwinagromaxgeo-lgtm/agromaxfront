@@ -5,7 +5,11 @@ import { useCreatePurchase } from '../hooks/usePurchases';
 import { useCompanies } from '../../companies/hooks/useCompanies';
 import { useProducts, useCreateProduct } from '../../products/hooks/useProducts';
 import { usePriceTiers } from '../../price-tiers/hooks/usePriceTiers';
-import { purchaseMarkups } from '../../price-tiers/utils/purchaseMarkup';
+import { usePurchasePricing } from '../hooks/usePurchasePricing';
+import {
+  emptyPurchaseItem, purchasePriceRoundingLabels, recalculatePurchaseItem,
+  type PurchaseFormItem, type PurchasePriceRounding,
+} from '../utils/purchasePricing';
 import { useCategories } from '../../categories/hooks/useCategories';
 import { useRucLookup, useTipoCambio } from '../../../shared/hooks/useLookup';
 import { useSupplierByRuc, useCreateSupplier } from '../../suppliers/hooks/useSuppliers';
@@ -23,81 +27,6 @@ import {
 import type { Company, Product, Category, PriceTier, Supplier } from '../../../shared/types';
 import toast from 'react-hot-toast';
 
-const IGV_RATE = 0.18;
-
-interface PurchaseFormItem {
-  productId: string;
-  quantity: number;
-  lotNumber?: string;
-  expirationDate?: string;
-  taxType?: string;
-  unitPriceSinIgv: number;
-  unitPriceConIgv: number;
-  flete: number;
-  otrosCostos: number;
-  costoAdquisicion: number;
-  markupPercent: number;
-  precioVenta: number;
-  markupMinoristaPercent: number;
-  precioMinorista: number;
-  markupEspecialPercent: number;
-  precioEspecial: number;
-  minMarginPercent: number;
-  precioVentaMode: 'markup' | 'direct';
-  precioMinoristaMode: 'markup' | 'direct';
-  precioEspecialMode: 'markup' | 'direct';
-}
-
-const emptyItem = (tiers: readonly PriceTier[]): PurchaseFormItem => ({
-  productId: '', quantity: 0, lotNumber: '', expirationDate: '',
-  taxType: 'GRAVADO', unitPriceSinIgv: 0, unitPriceConIgv: 0, flete: 0, otrosCostos: 0,
-  costoAdquisicion: 0, ...purchaseMarkups(tiers), precioVenta: 0,
-  precioMinorista: 0, precioEspecial: 0,
-  minMarginPercent: 5,
-  precioVentaMode: 'markup', precioMinoristaMode: 'markup', precioEspecialMode: 'markup',
-});
-
-function recalcItem(item: PurchaseFormItem, tc: number, isUsd: boolean): PurchaseFormItem {
-  const isExempt = item.taxType === 'INAFECTO' || item.taxType === 'EXONERADO';
-  const unitPriceConIgv = isExempt
-    ? item.unitPriceSinIgv
-    : Math.round(item.unitPriceSinIgv * (1 + IGV_RATE) * 100) / 100;
-  // Si la factura es en USD, convertir a soles con tipo de cambio; si es PEN, ya está en soles
-  const unitConIgvPen = isUsd
-    ? Math.round(unitPriceConIgv * tc * 100) / 100
-    : unitPriceConIgv;
-  const costoAdquisicion = Math.round((unitConIgvPen + item.flete + item.otrosCostos) * 100) / 100;
-
-  // P. Venta
-  let precioVenta = item.precioVenta;
-  let markupPercent = item.markupPercent;
-  if (item.precioVentaMode === 'markup') {
-    precioVenta = costoAdquisicion > 0 ? Math.round(costoAdquisicion * (1 + markupPercent / 100) * 100) / 100 : 0;
-  } else {
-    markupPercent = costoAdquisicion > 0 ? Math.round(((precioVenta / costoAdquisicion) - 1) * 10000) / 100 : 0;
-  }
-
-  // P. Rebaja
-  let precioMinorista = item.precioMinorista;
-  let markupMinoristaPercent = item.markupMinoristaPercent;
-  if (item.precioMinoristaMode === 'markup') {
-    precioMinorista = costoAdquisicion > 0 ? Math.round(costoAdquisicion * (1 + markupMinoristaPercent / 100) * 100) / 100 : 0;
-  } else {
-    markupMinoristaPercent = costoAdquisicion > 0 ? Math.round(((precioMinorista / costoAdquisicion) - 1) * 10000) / 100 : 0;
-  }
-
-  // P. Especial
-  let precioEspecial = item.precioEspecial;
-  let markupEspecialPercent = item.markupEspecialPercent;
-  if (item.precioEspecialMode === 'markup') {
-    precioEspecial = costoAdquisicion > 0 ? Math.round(costoAdquisicion * (1 + markupEspecialPercent / 100) * 100) / 100 : 0;
-  } else {
-    markupEspecialPercent = costoAdquisicion > 0 ? Math.round(((precioEspecial / costoAdquisicion) - 1) * 10000) / 100 : 0;
-  }
-
-  return { ...item, unitPriceConIgv, costoAdquisicion, precioVenta, markupPercent, precioMinorista, markupMinoristaPercent, precioEspecial, markupEspecialPercent };
-}
-
 function SectionCard({ title, icon: Icon, children, className = '', iconClassName = 'text-primary-600' }: { title: string; icon: any; children: React.ReactNode; className?: string; iconClassName?: string }) {
   return (
     <div className={`bg-white border border-gray-200 rounded-xl shadow-sm ${className}`}>
@@ -112,12 +41,20 @@ function SectionCard({ title, icon: Icon, children, className = '', iconClassNam
 
 export function NewPurchasePage() {
   const { data, isPending, isError, refetch } = usePriceTiers();
+  const pricing = usePurchasePricing();
+  if (pricing.isPending || (pricing.isFetching && !pricing.isFetchedAfterMount)) {
+    return <p role="status" className="text-sm text-gray-600">Cargando precios de compra...</p>;
+  }
+  if (!pricing.data) {
+    return <p role="alert" className="text-sm text-red-700">No se pudo cargar el redondeo de precios. <button type="button" onClick={() => void pricing.refetch()} className="font-semibold underline">Volver a intentar</button></p>;
+  }
   if (isPending) return <p role="status" className="text-sm text-gray-600">Cargando rangos de precio...</p>;
   if (isError && !data) return <p role="alert" className="text-sm text-red-700">No se pudieron cargar los rangos de precio. <button type="button" onClick={() => void refetch()} className="font-semibold underline">Volver a intentar</button></p>;
-  return <PurchaseForm priceTiers={Array.isArray(data) ? data : []} />;
+  return <PurchaseForm priceTiers={Array.isArray(data) ? data : []} initialRounding={pricing.data.rounding} />;
 }
 
-function PurchaseForm({ priceTiers }: { priceTiers: PriceTier[] }) {
+function PurchaseForm({ priceTiers, initialRounding }: { priceTiers: PriceTier[]; initialRounding: PurchasePriceRounding }) {
+  const [rounding] = useState(initialRounding);
   const navigate = useNavigate();
 
   const [searchParams] = useSearchParams();
@@ -158,7 +95,7 @@ function PurchaseForm({ priceTiers }: { priceTiers: PriceTier[] }) {
     paymentType: 'CONTADO' as 'CONTADO' | 'CREDITO' | 'PENDIENTE_ACUERDO',
     paymentScheduleType: 'SINGLE_DATE' as 'SINGLE_DATE' | 'INSTALLMENTS', dueDate: '',
     installments: [] as { amount: number; dueDate: string }[],
-    items: [emptyItem(sortedTiers)],
+    items: [emptyPurchaseItem(sortedTiers)],
     purchaseDate: today,
     totalCostUsd: null as number | null,
     totalCostPen: null as number | null,
@@ -208,7 +145,7 @@ function PurchaseForm({ priceTiers }: { priceTiers: PriceTier[] }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Prefill once from the approved order: company, supplier, currency/T.C., items, total and payment terms.
-  // Items carry the order's unit price WITHOUT IGV; recalcItem derives the price with IGV and the acquisition cost.
+  // The order provides the unit price without IGV. The purchase derives tax and acquisition cost.
   useEffect(() => {
     if (!convertibleOrder || prefilledOrderId.current === convertibleOrder.id) return;
     prefilledOrderId.current = convertibleOrder.id;
@@ -229,7 +166,7 @@ function PurchaseForm({ priceTiers }: { priceTiers: PriceTier[] }) {
       dueDate: prefill.creditDays ? addDaysToDate(prev.issueDate, prefill.creditDays) : '',
       totalCostPen: isUsd ? null : prefill.total,
       totalCostUsd: isUsd ? prefill.total : null,
-      items: prefill.items.map(item => recalcItem({ ...emptyItem(sortedTiers), productId: item.productId, quantity: item.quantity, taxType: item.taxType, unitPriceSinIgv: item.unitPriceSinIgv }, rate, isUsd)),
+      items: prefill.items.map(item => recalculatePurchaseItem({ ...emptyPurchaseItem(sortedTiers), productId: item.productId, quantity: item.quantity, taxType: item.taxType, unitPriceSinIgv: item.unitPriceSinIgv }, rate, isUsd, rounding)),
     }));
   }, [convertibleOrder]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -246,7 +183,7 @@ function PurchaseForm({ priceTiers }: { priceTiers: PriceTier[] }) {
 
   const addItem = () => {
     focusAddedProduct.current = true;
-    setForm(prev => ({ ...prev, items: [...prev.items, emptyItem(sortedTiers)] }));
+    setForm(prev => ({ ...prev, items: [...prev.items, emptyPurchaseItem(sortedTiers)] }));
   };
   const repeatFromPrev = (idx: number, field: 'lotNumber' | 'expirationDate') => {
     if (idx === 0) return;
@@ -279,8 +216,8 @@ function PurchaseForm({ priceTiers }: { priceTiers: PriceTier[] }) {
       const p = products.find((pr: Product) => pr.id === value);
       item = { ...item, taxType: p?.taxType || 'GRAVADO' };
     }
-    const costoFields = ['unitPriceSinIgv', 'flete', 'otrosCostos', 'markupPercent', 'precioVenta', 'markupMinoristaPercent', 'precioMinorista', 'markupEspecialPercent', 'precioEspecial', 'productId', 'taxType'];
-    if (costoFields.includes(field)) item = recalcItem(item, exchangeRate ?? 1, currency === 'USD');
+    const costoFields = ['unitPriceSinIgv', 'flete', 'otrosCostos', 'markupPercent', 'precioVenta', 'markupMinoristaPercent', 'precioMinorista', 'markupEspecialPercent', 'precioEspecial', 'productId', 'taxType', 'minMarginPercent'];
+    if (costoFields.includes(field)) item = recalculatePurchaseItem(item, exchangeRate ?? 1, currency === 'USD', rounding);
     items[idx] = item;
     return { ...prev, items };
   });
@@ -290,7 +227,7 @@ function PurchaseForm({ priceTiers }: { priceTiers: PriceTier[] }) {
       onSuccess: (data) => {
         setExchangeRate(data.venta);
         setExchangeRateDate(data.fecha);
-        setForm(prev => ({ ...prev, items: prev.items.map(i => recalcItem(i, data.venta, currency === 'USD')) }));
+        setForm(prev => ({ ...prev, items: prev.items.map(i => recalculatePurchaseItem(i, data.venta, currency === 'USD', rounding)) }));
         onDone?.(data.venta);
       },
       onError: () => { setExchangeRate(null); setExchangeRateDate(''); toast.error('No se pudo obtener el tipo de cambio'); },
@@ -310,10 +247,11 @@ function PurchaseForm({ priceTiers }: { priceTiers: PriceTier[] }) {
     // Resetear precios del ítem al cambiar moneda para evitar valores incorrectos
     setForm(prev => ({
       ...prev,
-      items: prev.items.map(i => recalcItem(
+      items: prev.items.map(i => recalculatePurchaseItem(
         { ...i, unitPriceSinIgv: 0, unitPriceConIgv: 0 },
         exchangeRate ?? 1,
         cur === 'USD',
+        rounding,
       )),
     }));
     if (form.purchaseDate && !exchangeRate) fetchTC(form.purchaseDate);
@@ -767,7 +705,7 @@ function PurchaseForm({ priceTiers }: { priceTiers: PriceTier[] }) {
                           if (val > 0) {
                             setForm(prev => ({
                               ...prev,
-                              items: prev.items.map(i => recalcItem(i, val, currency === 'USD')),
+                              items: prev.items.map(i => recalculatePurchaseItem(i, val, currency === 'USD', rounding)),
                             }));
                           }
                         }}
@@ -1121,7 +1059,10 @@ function PurchaseForm({ priceTiers }: { priceTiers: PriceTier[] }) {
                           return (
                         <div className="border border-gray-100 rounded-xl p-4">
                           <div className="flex items-center justify-between gap-3 mb-2">
-                            <span className="text-xs font-semibold text-gray-500">Precios de venta (S/)</span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-semibold text-gray-500">Precios de venta (S/)</span>
+                              {rounding !== 'EXACT' && <span className="rounded-full bg-primary-50 px-2 py-0.5 text-[11px] font-medium text-primary-700">{purchasePriceRoundingLabels[rounding]}</span>}
+                            </div>
                             <div className="flex items-center gap-2">
                               <label className="flex items-center gap-1 text-xs text-gray-500">
                                 Margen mínimo

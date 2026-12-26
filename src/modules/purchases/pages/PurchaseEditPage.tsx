@@ -4,7 +4,11 @@ import { usePurchase, usePurchaseAccountPayable, useUpdatePurchase, useEditPurch
 import { useProducts } from '../../products/hooks/useProducts';
 import { useProductLots } from '../../stock/hooks/useProductLots';
 import { usePriceTiers } from '../../price-tiers/hooks/usePriceTiers';
-import { purchaseMarkups } from '../../price-tiers/utils/purchaseMarkup';
+import { usePurchasePricing } from '../hooks/usePurchasePricing';
+import {
+  emptyPurchaseItem, purchaseMarkupFromPrice, purchasePriceFromMarkup, purchasePriceRoundingLabels, recalculatePurchaseItem,
+  type PurchaseFormItem, type PurchasePriceRounding,
+} from '../utils/purchasePricing';
 import {
   ArrowLeft, Save, AlertTriangle, Trash2, Plus, Lock, Dices,
   Building2, FileText, DollarSign, CreditCard, ShoppingCart, Package, Pencil, Check, X, Gift,
@@ -14,75 +18,6 @@ import { productService } from '../../products/services/productService';
 import toast from 'react-hot-toast';
 
 const DOCUMENT_TYPES = ['FACTURA', 'BOLETA', 'GUIA', 'NOTA_CREDITO', 'OTRO'] as const;
-
-const IGV_RATE = 0.18;
-
-interface PurchaseFormItem {
-  productId: string;
-  quantity: number;
-  lotNumber?: string;
-  expirationDate?: string;
-  taxType?: string;
-  unitPriceSinIgv: number;
-  unitPriceConIgv: number;
-  flete: number;
-  otrosCostos: number;
-  costoAdquisicion: number;
-  markupPercent: number;
-  precioVenta: number;
-  markupMinoristaPercent: number;
-  precioMinorista: number;
-  markupEspecialPercent: number;
-  precioEspecial: number;
-  minMarginPercent: number;
-  precioVentaMode: 'markup' | 'direct';
-  precioMinoristaMode: 'markup' | 'direct';
-  precioEspecialMode: 'markup' | 'direct';
-}
-
-const emptyNewItem = (): PurchaseFormItem => ({
-  productId: '', quantity: 0, lotNumber: '', expirationDate: '',
-  taxType: 'GRAVADO', unitPriceSinIgv: 0, unitPriceConIgv: 0, flete: 0, otrosCostos: 0,
-  costoAdquisicion: 0, ...purchaseMarkups([]), precioVenta: 0,
-  precioMinorista: 0, precioEspecial: 0,
-  minMarginPercent: 5,
-  precioVentaMode: 'markup', precioMinoristaMode: 'markup', precioEspecialMode: 'markup',
-});
-
-function recalcNewItem(item: PurchaseFormItem, tc: number, isUsd: boolean): PurchaseFormItem {
-  const isExempt = item.taxType === 'INAFECTO' || item.taxType === 'EXONERADO';
-  const unitPriceConIgv = isExempt
-    ? item.unitPriceSinIgv
-    : Math.round(item.unitPriceSinIgv * (1 + IGV_RATE) * 100) / 100;
-  const unitConIgvPen = isUsd ? Math.round(unitPriceConIgv * tc * 100) / 100 : unitPriceConIgv;
-  const costoAdquisicion = Math.round((unitConIgvPen + item.flete + item.otrosCostos) * 100) / 100;
-
-  let precioVenta = item.precioVenta;
-  let markupPercent = item.markupPercent;
-  if (item.precioVentaMode === 'markup') {
-    precioVenta = costoAdquisicion > 0 ? Math.round(costoAdquisicion * (1 + markupPercent / 100) * 100) / 100 : 0;
-  } else {
-    markupPercent = costoAdquisicion > 0 ? Math.round(((precioVenta / costoAdquisicion) - 1) * 10000) / 100 : 0;
-  }
-
-  let precioMinorista = item.precioMinorista;
-  let markupMinoristaPercent = item.markupMinoristaPercent;
-  if (item.precioMinoristaMode === 'markup') {
-    precioMinorista = costoAdquisicion > 0 ? Math.round(costoAdquisicion * (1 + markupMinoristaPercent / 100) * 100) / 100 : 0;
-  } else {
-    markupMinoristaPercent = costoAdquisicion > 0 ? Math.round(((precioMinorista / costoAdquisicion) - 1) * 10000) / 100 : 0;
-  }
-
-  let precioEspecial = item.precioEspecial;
-  let markupEspecialPercent = item.markupEspecialPercent;
-  if (item.precioEspecialMode === 'markup') {
-    precioEspecial = costoAdquisicion > 0 ? Math.round(costoAdquisicion * (1 + markupEspecialPercent / 100) * 100) / 100 : 0;
-  } else {
-    markupEspecialPercent = costoAdquisicion > 0 ? Math.round(((precioEspecial / costoAdquisicion) - 1) * 10000) / 100 : 0;
-  }
-
-  return { ...item, unitPriceConIgv, costoAdquisicion, precioVenta, markupPercent, precioMinorista, markupMinoristaPercent, precioEspecial, markupEspecialPercent };
-}
 
 function toInputDate(val: any): string {
   if (!val) return '';
@@ -127,6 +62,12 @@ interface FormState {
   exchangeRate: string;
 }
 
+const itemSalePriceFields = [
+  { priceKey: 'precioVenta', markupKey: 'markupPercent' },
+  { priceKey: 'precioMinorista', markupKey: 'markupMinoristaPercent' },
+  { priceKey: 'precioEspecial', markupKey: 'markupEspecialPercent' },
+] as const;
+
 interface ItemEdit {
   quantity: number;
   unitCost: number;
@@ -139,6 +80,7 @@ interface ItemEdit {
   minMarginPercent: number;
   lotNumber: string;
   expirationDate: string;
+  manualPrices: Partial<Record<typeof itemSalePriceFields[number]['priceKey'], boolean>>;
 }
 
 
@@ -177,12 +119,20 @@ function getItemEditability(
 
 export function PurchaseEditPage() {
   const { data, isPending, isError, refetch } = usePriceTiers();
+  const pricing = usePurchasePricing();
+  if (pricing.isPending || (pricing.isFetching && !pricing.isFetchedAfterMount)) {
+    return <p role="status" className="text-sm text-gray-600">Cargando precios de compra...</p>;
+  }
+  if (!pricing.data) {
+    return <p role="alert" className="text-sm text-red-700">No se pudo cargar el redondeo de precios. <button type="button" onClick={() => void pricing.refetch()} className="font-semibold underline">Volver a intentar</button></p>;
+  }
   if (isPending) return <p role="status" className="text-sm text-gray-600">Cargando rangos de precio...</p>;
   if (isError && !data) return <p role="alert" className="text-sm text-red-700">No se pudieron cargar los rangos de precio. <button type="button" onClick={() => void refetch()} className="font-semibold underline">Volver a intentar</button></p>;
-  return <PurchaseEditForm priceTiers={Array.isArray(data) ? data : []} />;
+  return <PurchaseEditForm priceTiers={Array.isArray(data) ? data : []} initialRounding={pricing.data.rounding} />;
 }
 
-function PurchaseEditForm({ priceTiers }: { priceTiers: PriceTier[] }) {
+function PurchaseEditForm({ priceTiers, initialRounding }: { priceTiers: PriceTier[]; initialRounding: PurchasePriceRounding }) {
+  const [rounding] = useState(initialRounding);
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { data: purchase, isLoading: loadingPurchase } = usePurchase(id!);
@@ -212,7 +162,7 @@ function PurchaseEditForm({ priceTiers }: { priceTiers: PriceTier[] }) {
 
   // New item form
   const [showAddItem, setShowAddItem] = useState(false);
-  const [newItem, setNewItem] = useState<PurchaseFormItem>(emptyNewItem());
+  const [newItem, setNewItem] = useState<PurchaseFormItem>(emptyPurchaseItem());
 
   // Bonification form
   interface BonifForm { productId: string; quantity: number; lotNumber: string; expirationDate: string; }
@@ -395,6 +345,7 @@ function PurchaseEditForm({ priceTiers }: { priceTiers: PriceTier[] }) {
         minMarginPercent: item.minMarginPercent ?? product?.minMarginPercent ?? 5,
         lotNumber: item.lotNumber ?? '',
         expirationDate: toInputDate(item.expirationDate),
+        manualPrices: {},
       },
     }));
     setEditingItem(productId);
@@ -406,23 +357,16 @@ function PurchaseEditForm({ priceTiers }: { priceTiers: PriceTier[] }) {
     setItemEdits(prev => {
       const current = prev[productId];
       if (!current) return prev;
-      const next = { ...current, [field]: value };
-      const fromMarkup = (percent: number) => next.unitCost > 0
-        ? Math.round(next.unitCost * (1 + percent / 100) * 100) / 100
-        : 0;
-      const fromPrice = (price: number) => next.unitCost > 0
-        ? Math.round(((price / next.unitCost) - 1) * 10000) / 100
-        : 0;
-      if (field === 'unitCost') {
-        next.precioVenta = fromMarkup(next.markupPercent);
-        next.precioMinorista = fromMarkup(next.markupMinoristaPercent);
-        next.precioEspecial = fromMarkup(next.markupEspecialPercent);
-      } else if (field === 'markupPercent') next.precioVenta = fromMarkup(value);
-      else if (field === 'markupMinoristaPercent') next.precioMinorista = fromMarkup(value);
-      else if (field === 'markupEspecialPercent') next.precioEspecial = fromMarkup(value);
-      else if (field === 'precioVenta') next.markupPercent = fromPrice(value);
-      else if (field === 'precioMinorista') next.markupMinoristaPercent = fromPrice(value);
-      else if (field === 'precioEspecial') next.markupEspecialPercent = fromPrice(value);
+      const next = { ...current, [field]: value, manualPrices: { ...current.manualPrices } };
+      const fromMarkup = (percent: number) => purchasePriceFromMarkup(next.unitCost, percent, next.minMarginPercent, rounding);
+      const fromPrice = (price: number) => purchaseMarkupFromPrice(next.unitCost, price);
+      for (const { priceKey, markupKey } of itemSalePriceFields) {
+        if (field === priceKey) next.manualPrices[priceKey] = true;
+        if (field === markupKey) next.manualPrices[priceKey] = false;
+        if (field !== 'unitCost' && field !== priceKey && field !== markupKey) continue;
+        if (next.manualPrices[priceKey]) next[markupKey] = fromPrice(next[priceKey]);
+        else next[priceKey] = fromMarkup(next[markupKey]);
+      }
       return { ...prev, [productId]: next };
     });
   };
@@ -441,8 +385,8 @@ function PurchaseEditForm({ priceTiers }: { priceTiers: PriceTier[] }) {
         item = { ...item, taxType: p?.taxType || 'GRAVADO' };
       }
       const costoFields = ['unitPriceSinIgv', 'flete', 'otrosCostos', 'taxType', 'markupPercent', 'precioVenta',
-        'markupMinoristaPercent', 'precioMinorista', 'markupEspecialPercent', 'precioEspecial', 'productId'];
-      if (costoFields.includes(field)) item = recalcNewItem(item, tc, isUsdPurchase);
+        'markupMinoristaPercent', 'precioMinorista', 'markupEspecialPercent', 'precioEspecial', 'productId', 'minMarginPercent'];
+      if (costoFields.includes(field)) item = recalculatePurchaseItem(item, tc, isUsdPurchase, rounding);
       return item;
     });
   };
@@ -526,7 +470,7 @@ function PurchaseEditForm({ priceTiers }: { priceTiers: PriceTier[] }) {
       },
     });
     setShowAddItem(false);
-    setNewItem(emptyNewItem());
+    setNewItem(emptyPurchaseItem());
     setProductSearch('');
     setProductSearchLabel('');
   };
@@ -998,13 +942,9 @@ function PurchaseEditForm({ priceTiers }: { priceTiers: PriceTier[] }) {
                           <span>Tipo de precio</span><span>Margen (%)</span><span>Precio por unidad</span>
                         </div>
                         <div className="divide-y divide-gray-100">
-                          {([
-                            { label: tierLabel(0), markupKey: 'markupPercent', priceKey: 'precioVenta' },
-                            { label: tierLabel(1), markupKey: 'markupMinoristaPercent', priceKey: 'precioMinorista' },
-                            { label: tierLabel(2), markupKey: 'markupEspecialPercent', priceKey: 'precioEspecial' },
-                          ] as const).slice(0, tierCount).map(row => (
+                          {itemSalePriceFields.slice(0, tierCount).map((row, index) => (
                             <div key={row.priceKey} className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 px-3 py-2.5 items-center">
-                              <span className="text-xs font-medium text-gray-700">{row.label}</span>
+                              <span className="text-xs font-medium text-gray-700">{tierLabel(index)}</span>
                               <div><span className="sm:hidden block text-[10px] text-gray-400 mb-1">Margen (%)</span><input type="number" min="0" step="0.01" value={edits[row.markupKey]} onChange={e => updateExistingItemPricing(item.productId, row.markupKey, parseFloat(e.target.value) || 0)} className={inputSmCls} /></div>
                               <div><span className="sm:hidden block text-[10px] text-gray-400 mb-1">Precio por unidad</span><div className="relative"><span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-gray-400">S/</span><input type="number" min="0" step="0.01" value={edits[row.priceKey]} onChange={e => updateExistingItemPricing(item.productId, row.priceKey, parseFloat(e.target.value) || 0)} className={`${inputSmCls} pl-7`} /></div></div>
                             </div>
@@ -1032,7 +972,7 @@ function PurchaseEditForm({ priceTiers }: { priceTiers: PriceTier[] }) {
           {!showAddItem ? (
             <button
               type="button"
-              onClick={() => { setNewItem({ ...emptyNewItem(), ...purchaseMarkups(sortedTiers) }); setShowAddItem(true); }}
+              onClick={() => { setNewItem(emptyPurchaseItem(sortedTiers)); setShowAddItem(true); }}
               className="flex items-center gap-2 text-sm text-primary-600 hover:text-primary-800 font-medium py-1 transition"
             >
               <Plus size={14} /> Agregar producto
@@ -1043,7 +983,7 @@ function PurchaseEditForm({ priceTiers }: { priceTiers: PriceTier[] }) {
                 <p className="text-sm font-semibold text-primary-800">Nuevo producto</p>
                 <button
                   type="button"
-                  onClick={() => { setShowAddItem(false); setNewItem(emptyNewItem()); setProductSearch(''); setProductSearchLabel(''); }}
+                  onClick={() => { setShowAddItem(false); setNewItem(emptyPurchaseItem()); setProductSearch(''); setProductSearchLabel(''); }}
                   className="text-gray-400 hover:text-gray-600"
                 >
                   <X size={15} />
@@ -1272,7 +1212,10 @@ function PurchaseEditForm({ priceTiers }: { priceTiers: PriceTier[] }) {
                   return (
                     <div className="border border-gray-100 rounded-xl p-4">
                       <div className="flex items-center justify-between gap-3 mb-2">
-                        <span className="text-xs font-semibold text-gray-500">Precios de venta (S/)</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-semibold text-gray-500">Precios de venta (S/)</span>
+                          {rounding !== 'EXACT' && <span className="rounded-full bg-primary-50 px-2 py-0.5 text-[11px] font-medium text-primary-700">{purchasePriceRoundingLabels[rounding]}</span>}
+                        </div>
                         <div className="flex items-center gap-2">
                           <label className="flex items-center gap-1 text-xs text-gray-500">
                             Margen mínimo
@@ -1445,7 +1388,7 @@ function PurchaseEditForm({ priceTiers }: { priceTiers: PriceTier[] }) {
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => { setShowAddItem(false); setNewItem(emptyNewItem()); setProductSearch(''); setProductSearchLabel(''); }}
+                    onClick={() => { setShowAddItem(false); setNewItem(emptyPurchaseItem()); setProductSearch(''); setProductSearchLabel(''); }}
                     className="flex-1 py-2 border border-gray-200 rounded-lg text-xs font-medium text-gray-600 hover:bg-gray-50"
                   >
                     Cancelar

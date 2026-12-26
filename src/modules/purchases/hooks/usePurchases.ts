@@ -82,6 +82,8 @@ export function useEditPurchaseItems() {
       if (data) qc.setQueryData(['purchase', vars.id], data);
       qc.invalidateQueries({ queryKey: ['purchase', vars.id] });
       qc.invalidateQueries({ queryKey: ['purchases'] });
+      qc.invalidateQueries({ queryKey: ['products'] });
+      qc.invalidateQueries({ queryKey: ['price-floor-alerts'] });
       qc.invalidateQueries({ queryKey: ['stock'] });
       qc.invalidateQueries({ queryKey: ['product-lots'] });
       qc.invalidateQueries({ queryKey: ['kardex'] });

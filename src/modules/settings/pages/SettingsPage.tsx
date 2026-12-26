@@ -11,6 +11,7 @@ import { companyLogoUrl } from '../../../shared/branding/useCompanyLogos';
 import { applyUiScale, currentUiScale, UI_SCALES, type UiScale } from '../../../shared/branding/uiScale';
 import type { Company } from '../../../shared/types';
 import { BrandColorRow } from '../components/BrandColorPicker';
+import { PurchasePriceRoundingRow } from '../components/PurchasePriceRoundingRow';
 import { SettingRow } from '../components/SettingRow';
 
 type Entry = { to: string; label: string; description: string; icon: LucideIcon; keywords?: string };
@@ -67,7 +68,8 @@ export function SettingsPage() {
     .map((group) => ({ ...group, entries: group.entries.filter((e) => matches(`${group.title} ${e.label} ${e.description} ${e.keywords || ''}`)) }))
     .filter((group) => group.entries.length > 0);
   const show = { color: matches(APPEARANCE.color), size: matches(APPEARANCE.size), logos: matches(APPEARANCE.logos) };
-  const nothing = groups.length === 0 && !show.color && !show.size && !show.logos;
+  const showRounding = matches('redondeo de precios de venta compras decimales soles precio exacto inferior superior');
+  const nothing = groups.length === 0 && !show.color && !show.size && !show.logos && !showRounding;
 
   const chooseScale = (value: UiScale) => { setScale(value); applyUiScale(value); };
 
@@ -81,6 +83,8 @@ export function SettingsPage() {
         <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar ajuste… (ej. logo, usuarios, Yape)"
           className="h-12 w-full rounded-xl border border-gray-200 bg-white pl-11 pr-4 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/30" />
       </label>
+
+      {showRounding && <PurchasePriceRoundingRow />}
 
       {show.color && <BrandColorRow />}
 
