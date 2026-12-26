@@ -5,6 +5,7 @@ import { useCreatePurchase } from '../hooks/usePurchases';
 import { useCompanies } from '../../companies/hooks/useCompanies';
 import { useProducts, useCreateProduct } from '../../products/hooks/useProducts';
 import { usePriceTiers } from '../../price-tiers/hooks/usePriceTiers';
+import { purchaseMarkups } from '../../price-tiers/utils/purchaseMarkup';
 import { useCategories } from '../../categories/hooks/useCategories';
 import { useRucLookup, useTipoCambio } from '../../../shared/hooks/useLookup';
 import { useSupplierByRuc, useCreateSupplier } from '../../suppliers/hooks/useSuppliers';
@@ -18,7 +19,7 @@ import {
   ArrowLeft, ShoppingCart, Trash2, Search, Loader2, DollarSign, PackagePlus,
   FileText, CopyIcon, Dices, Wand2, Building2, Users, CreditCard, Package, Gift, ClipboardCheck, AlertTriangle, Plus,
 } from 'lucide-react';
-import type { Company, Product, Category } from '../../../shared/types';
+import type { Company, Product, Category, PriceTier } from '../../../shared/types';
 import toast from 'react-hot-toast';
 
 const IGV_RATE = 0.18;
@@ -46,12 +47,11 @@ interface PurchaseFormItem {
   precioEspecialMode: 'markup' | 'direct';
 }
 
-const emptyItem = (): PurchaseFormItem => ({
+const emptyItem = (tiers: readonly PriceTier[]): PurchaseFormItem => ({
   productId: '', quantity: 0, lotNumber: '', expirationDate: '',
   taxType: 'GRAVADO', unitPriceSinIgv: 0, unitPriceConIgv: 0, flete: 0, otrosCostos: 0,
-  costoAdquisicion: 0, markupPercent: 20, precioVenta: 0,
-  markupMinoristaPercent: 15, precioMinorista: 0,
-  markupEspecialPercent: 10, precioEspecial: 0,
+  costoAdquisicion: 0, ...purchaseMarkups(tiers), precioVenta: 0,
+  precioMinorista: 0, precioEspecial: 0,
   minMarginPercent: 5,
   precioVentaMode: 'markup', precioMinoristaMode: 'markup', precioEspecialMode: 'markup',
 });
@@ -110,6 +110,13 @@ function SectionCard({ title, icon: Icon, children, className = '', iconClassNam
 }
 
 export function NewPurchasePage() {
+  const { data, isPending, isError, refetch } = usePriceTiers();
+  if (isPending) return <p role="status" className="text-sm text-gray-600">Cargando rangos de precio...</p>;
+  if (isError && !data) return <p role="alert" className="text-sm text-red-700">No se pudieron cargar los rangos de precio. <button type="button" onClick={() => void refetch()} className="font-semibold underline">Volver a intentar</button></p>;
+  return <PurchaseForm priceTiers={Array.isArray(data) ? data : []} />;
+}
+
+function PurchaseForm({ priceTiers }: { priceTiers: PriceTier[] }) {
   const navigate = useNavigate();
 
   const [searchParams] = useSearchParams();
@@ -131,16 +138,15 @@ export function NewPurchasePage() {
   const createSupplier = useCreateSupplier();
   const tipoCambioMutation = useTipoCambio();
   const { data: cashRegisterToday } = useCashRegisterToday();
-  const { data: priceTiersData } = usePriceTiers();
   const { data: categoriesData } = useCategories();
   const createProduct = useCreateProduct();
   const categories: Category[] = Array.isArray(categoriesData) ? categoriesData : (categoriesData as any)?.data || [];
-  const sortedTiers = (Array.isArray(priceTiersData) ? priceTiersData : [])
-    .filter((t: any) => t.isActive)
-    .sort((a: any, b: any) => (a.priority || 0) - (b.priority || 0));
+  const [sortedTiers] = useState(() => priceTiers
+    .filter(t => t.isActive)
+    .sort((a, b) => (a.priority || 0) - (b.priority || 0)));
   // El backend solo guarda un precio si existe la lista de precios activa en esa posición (prioridad).
   // Mostramos tantas filas de precio como listas activas haya (máx. 3) para no pedir precios que se descartan.
-  const tierCount = priceTiersData ? Math.min(3, sortedTiers.length) : 1;
+  const tierCount = Math.min(3, sortedTiers.length);
   const tierLabel = (idx: number) => sortedTiers[idx]?.name ? `P. ${sortedTiers[idx].name}` : 'Precio de venta';
   const visiblePrices = (i: PurchaseFormItem) => [i.precioVenta, i.precioMinorista, i.precioEspecial].slice(0, tierCount);
 
@@ -151,7 +157,7 @@ export function NewPurchasePage() {
     paymentType: 'CONTADO' as 'CONTADO' | 'CREDITO' | 'PENDIENTE_ACUERDO',
     paymentScheduleType: 'SINGLE_DATE' as 'SINGLE_DATE' | 'INSTALLMENTS', dueDate: '',
     installments: [] as { amount: number; dueDate: string }[],
-    items: [emptyItem()] as PurchaseFormItem[],
+    items: [emptyItem(sortedTiers)],
     purchaseDate: today,
     totalCostUsd: null as number | null,
     totalCostPen: null as number | null,
@@ -222,7 +228,7 @@ export function NewPurchasePage() {
       dueDate: prefill.creditDays ? addDaysToDate(prev.issueDate, prefill.creditDays) : '',
       totalCostPen: isUsd ? null : prefill.total,
       totalCostUsd: isUsd ? prefill.total : null,
-      items: prefill.items.map(item => recalcItem({ ...emptyItem(), productId: item.productId, quantity: item.quantity, taxType: item.taxType, unitPriceSinIgv: item.unitPriceSinIgv }, rate, isUsd)),
+      items: prefill.items.map(item => recalcItem({ ...emptyItem(sortedTiers), productId: item.productId, quantity: item.quantity, taxType: item.taxType, unitPriceSinIgv: item.unitPriceSinIgv }, rate, isUsd)),
     }));
   }, [convertibleOrder]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -239,7 +245,7 @@ export function NewPurchasePage() {
 
   const addItem = () => {
     focusAddedProduct.current = true;
-    setForm(prev => ({ ...prev, items: [...prev.items, emptyItem()] }));
+    setForm(prev => ({ ...prev, items: [...prev.items, emptyItem(sortedTiers)] }));
   };
   const repeatFromPrev = (idx: number, field: 'lotNumber' | 'expirationDate') => {
     if (idx === 0) return;
@@ -499,6 +505,7 @@ export function NewPurchasePage() {
     }
     const payload: any = {
       companyId: form.companyId, supplier: form.supplier,
+      priceTierIds: sortedTiers.slice(0, 3).map(tier => tier.id),
       items: form.items.map(i => ({
         productId: i.productId,
         quantity: i.quantity,
@@ -507,10 +514,10 @@ export function NewPurchasePage() {
         unitPriceConIgv: i.unitPriceConIgv,
         flete: i.flete || undefined,
         otrosCostos: i.otrosCostos || undefined,
-        precioVenta: i.precioVenta || undefined,
+        precioVenta: tierCount > 0 ? i.precioVenta || undefined : undefined,
         precioMinorista: tierCount > 1 ? i.precioMinorista || undefined : undefined,
         precioEspecial: tierCount > 2 ? i.precioEspecial || undefined : undefined,
-        markupPercent: i.markupPercent || undefined,
+        markupPercent: i.markupPercent,
         markupMinoristaPercent: i.markupMinoristaPercent,
         markupEspecialPercent: i.markupEspecialPercent,
         minMarginPercent: i.minMarginPercent,
@@ -1098,7 +1105,7 @@ export function NewPurchasePage() {
                         )}
 
                         {/* Precios de venta */}
-                        {(() => {
+                        {tierCount > 0 && (() => {
                           const floorPrice = item.costoAdquisicion > 0 ? Math.round(item.costoAdquisicion * (1 + item.minMarginPercent / 100) * 100) / 100 : 0;
                           const bfVenta = floorPrice > 0 && item.precioVenta > 0 && item.precioVenta < floorPrice;
                           const bfMinorista = tierCount > 1 && floorPrice > 0 && item.precioMinorista > 0 && item.precioMinorista < floorPrice;
@@ -1135,7 +1142,7 @@ export function NewPurchasePage() {
                                   <span>{tierLabel(0)}</span>
                                   {item.precioVentaMode === 'direct' && <span className="text-[10px] text-blue-500 font-medium">calculado</span>}
                                 </label>
-                                <input type="number" min="0" step="0.01" value={item.markupPercent || ''} onChange={(e) => updateItem(idx, 'markupPercent', parseFloat(e.target.value) || 0)} className={`w-full px-3 py-2 border rounded-lg text-sm ${item.precioVentaMode === 'direct' ? 'bg-blue-50 border-blue-200 text-blue-700' : 'border-gray-200'}`} placeholder="20" />
+                                <input type="number" min="0" step="0.01" value={item.markupPercent || ''} onChange={(e) => updateItem(idx, 'markupPercent', parseFloat(e.target.value) || 0)} className={`w-full px-3 py-2 border rounded-lg text-sm ${item.precioVentaMode === 'direct' ? 'bg-blue-50 border-blue-200 text-blue-700' : 'border-gray-200'}`} placeholder="0" />
                               </div>
                               <div>
                                 <div className="relative">
@@ -1159,7 +1166,7 @@ export function NewPurchasePage() {
                                   <span>{tierLabel(1)}</span>
                                   {item.precioMinoristaMode === 'direct' && <span className="text-[10px] text-blue-500 font-medium">calculado</span>}
                                 </label>
-                                <input type="number" min="0" step="0.01" value={item.markupMinoristaPercent || ''} onChange={(e) => updateItem(idx, 'markupMinoristaPercent', parseFloat(e.target.value) || 0)} className={`w-full px-3 py-2 border rounded-lg text-sm ${item.precioMinoristaMode === 'direct' ? 'bg-blue-50 border-blue-200 text-blue-700' : 'border-gray-200'}`} placeholder="15" />
+                                <input type="number" min="0" step="0.01" value={item.markupMinoristaPercent || ''} onChange={(e) => updateItem(idx, 'markupMinoristaPercent', parseFloat(e.target.value) || 0)} className={`w-full px-3 py-2 border rounded-lg text-sm ${item.precioMinoristaMode === 'direct' ? 'bg-blue-50 border-blue-200 text-blue-700' : 'border-gray-200'}`} placeholder="0" />
                               </div>
                               <div>
                                 <div className="relative">
@@ -1183,7 +1190,7 @@ export function NewPurchasePage() {
                                   <span>{tierLabel(2)}</span>
                                   {item.precioEspecialMode === 'direct' && <span className="text-[10px] text-blue-500 font-medium">calculado</span>}
                                 </label>
-                                <input type="number" min="0" step="0.01" value={item.markupEspecialPercent || ''} onChange={(e) => updateItem(idx, 'markupEspecialPercent', parseFloat(e.target.value) || 0)} className={`w-full px-3 py-2 border rounded-lg text-sm ${item.precioEspecialMode === 'direct' ? 'bg-blue-50 border-blue-200 text-blue-700' : 'border-gray-200'}`} placeholder="10" />
+                                <input type="number" min="0" step="0.01" value={item.markupEspecialPercent || ''} onChange={(e) => updateItem(idx, 'markupEspecialPercent', parseFloat(e.target.value) || 0)} className={`w-full px-3 py-2 border rounded-lg text-sm ${item.precioEspecialMode === 'direct' ? 'bg-blue-50 border-blue-200 text-blue-700' : 'border-gray-200'}`} placeholder="0" />
                               </div>
                               <div>
                                 <div className="relative">

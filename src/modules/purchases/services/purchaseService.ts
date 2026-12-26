@@ -1,4 +1,13 @@
 import { api } from '../../../shared/services/api';
+
+export interface EditPurchaseItemsInput {
+  companyId: string;
+  priceTierIds?: string[];
+  edits?: any[];
+  additions?: any[];
+  bonificationAdditions?: any[];
+}
+
 export const purchaseService = {
   getAll: (params?: any) => api.get('/purchases', { params }).then((r) => r.data.data),
   getById: (id: string) => api.get(`/purchases/${id}`).then((r) => r.data.data),
@@ -13,7 +22,7 @@ export const purchaseService = {
     api.get(`/purchases/${id}/account-payable`).then((r) => r.data.data),
   update: (id: string, data: any) =>
     api.patch(`/purchases/${id}`, data).then((r) => r.data.data),
-  editItems: (id: string, data: { companyId: string; edits?: any[]; additions?: any[]; bonificationAdditions?: any[] }) =>
+  editItems: (id: string, data: EditPurchaseItemsInput) =>
     api.patch(`/purchases/${id}/items`, data).then((r) => r.data.data),
   delete: (id: string) => api.delete(`/purchases/${id}`).then((r) => r.data.data),
 };

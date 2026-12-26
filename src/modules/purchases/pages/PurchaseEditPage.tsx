@@ -4,11 +4,12 @@ import { usePurchase, usePurchaseAccountPayable, useUpdatePurchase, useEditPurch
 import { useProducts } from '../../products/hooks/useProducts';
 import { useProductLots } from '../../stock/hooks/useProductLots';
 import { usePriceTiers } from '../../price-tiers/hooks/usePriceTiers';
+import { purchaseMarkups } from '../../price-tiers/utils/purchaseMarkup';
 import {
   ArrowLeft, Save, AlertTriangle, Trash2, Plus, Lock, Dices,
   Building2, FileText, DollarSign, CreditCard, ShoppingCart, Package, Pencil, Check, X, Gift,
 } from 'lucide-react';
-import type { ProductLot } from '../../../shared/types';
+import type { PriceTier, ProductLot } from '../../../shared/types';
 import { productService } from '../../products/services/productService';
 import toast from 'react-hot-toast';
 
@@ -42,9 +43,8 @@ interface PurchaseFormItem {
 const emptyNewItem = (): PurchaseFormItem => ({
   productId: '', quantity: 0, lotNumber: '', expirationDate: '',
   taxType: 'GRAVADO', unitPriceSinIgv: 0, unitPriceConIgv: 0, flete: 0, otrosCostos: 0,
-  costoAdquisicion: 0, markupPercent: 20, precioVenta: 0,
-  markupMinoristaPercent: 15, precioMinorista: 0,
-  markupEspecialPercent: 10, precioEspecial: 0,
+  costoAdquisicion: 0, ...purchaseMarkups([]), precioVenta: 0,
+  precioMinorista: 0, precioEspecial: 0,
   minMarginPercent: 5,
   precioVentaMode: 'markup', precioMinoristaMode: 'markup', precioEspecialMode: 'markup',
 });
@@ -176,6 +176,13 @@ function getItemEditability(
 }
 
 export function PurchaseEditPage() {
+  const { data, isPending, isError, refetch } = usePriceTiers();
+  if (isPending) return <p role="status" className="text-sm text-gray-600">Cargando rangos de precio...</p>;
+  if (isError && !data) return <p role="alert" className="text-sm text-red-700">No se pudieron cargar los rangos de precio. <button type="button" onClick={() => void refetch()} className="font-semibold underline">Volver a intentar</button></p>;
+  return <PurchaseEditForm priceTiers={Array.isArray(data) ? data : []} />;
+}
+
+function PurchaseEditForm({ priceTiers }: { priceTiers: PriceTier[] }) {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { data: purchase, isLoading: loadingPurchase } = usePurchase(id!);
@@ -188,12 +195,11 @@ export function PurchaseEditPage() {
   const products: any[] = Array.isArray(productsData) ? productsData : (productsData as any)?.data ?? [];
   const { data: lotsData } = useProductLots(companyId);
   const lots: ProductLot[] = lotsData ?? [];
-  const { data: priceTiersData } = usePriceTiers();
-  const sortedTiers = (Array.isArray(priceTiersData) ? priceTiersData : [])
-    .filter((t: any) => t.isActive)
-    .sort((a: any, b: any) => (a.priority || 0) - (b.priority || 0));
+  const [sortedTiers] = useState(() => priceTiers
+    .filter(t => t.isActive)
+    .sort((a, b) => (a.priority || 0) - (b.priority || 0)));
   // Solo se guardan precios para las listas de precios activas (por prioridad, máx. 3).
-  const tierCount = priceTiersData ? Math.min(3, sortedTiers.length) : 1;
+  const tierCount = Math.min(3, sortedTiers.length);
   const tierLabel = (idx: number) => sortedTiers[idx]?.name ? `P. ${sortedTiers[idx].name}` : 'Precio de venta';
 
   const [form, setForm] = useState<FormState | null>(null);
@@ -460,9 +466,9 @@ export function PurchaseEditPage() {
         editPayload.expirationDate = edits.expirationDate || null;
     }
     if (edits.unitCost !== (item.unitCost ?? 0)) editPayload.unitCost = edits.unitCost;
-    if (edits.precioVenta !== (item.precioVenta ?? 0)) editPayload.precioVenta = edits.precioVenta;
-    if (edits.precioMinorista !== (item.precioMinorista ?? 0)) editPayload.precioMinorista = edits.precioMinorista;
-    if (edits.precioEspecial !== (item.precioEspecial ?? 0)) editPayload.precioEspecial = edits.precioEspecial;
+    if (tierCount > 0 && edits.precioVenta !== (item.precioVenta ?? 0)) editPayload.precioVenta = edits.precioVenta;
+    if (tierCount > 1 && edits.precioMinorista !== (item.precioMinorista ?? 0)) editPayload.precioMinorista = edits.precioMinorista;
+    if (tierCount > 2 && edits.precioEspecial !== (item.precioEspecial ?? 0)) editPayload.precioEspecial = edits.precioEspecial;
     editPayload.markupPercent = edits.markupPercent;
     editPayload.markupMinoristaPercent = edits.markupMinoristaPercent;
     editPayload.markupEspecialPercent = edits.markupEspecialPercent;
@@ -474,7 +480,7 @@ export function PurchaseEditPage() {
       return;
     }
 
-    await editItems.mutateAsync({ id: id!, data: { companyId, edits: [editPayload] } });
+    await editItems.mutateAsync({ id: id!, data: { companyId, priceTierIds: sortedTiers.slice(0, 3).map(tier => tier.id), edits: [editPayload] } });
     setEditingItem(null);
   };
 
@@ -497,6 +503,7 @@ export function PurchaseEditPage() {
       id: id!,
       data: {
         companyId,
+        priceTierIds: sortedTiers.slice(0, 3).map(tier => tier.id),
         additions: [{
           productId: newItem.productId,
           quantity: newItem.quantity,
@@ -505,10 +512,10 @@ export function PurchaseEditPage() {
           unitPriceConIgv: newItem.unitPriceConIgv || undefined,
           flete: newItem.flete || undefined,
           otrosCostos: newItem.otrosCostos || undefined,
-          precioVenta: newItem.precioVenta || undefined,
+          precioVenta: tierCount > 0 ? newItem.precioVenta || undefined : undefined,
           precioMinorista: tierCount > 1 ? newItem.precioMinorista || undefined : undefined,
           precioEspecial: tierCount > 2 ? newItem.precioEspecial || undefined : undefined,
-          markupPercent: newItem.markupPercent || undefined,
+          markupPercent: newItem.markupPercent,
           markupMinoristaPercent: newItem.markupMinoristaPercent,
           markupEspecialPercent: newItem.markupEspecialPercent,
           minMarginPercent: newItem.minMarginPercent,
@@ -985,7 +992,7 @@ export function PurchaseEditPage() {
                         </div>
                       </div>
 
-                      <div className="border border-gray-200 rounded-lg overflow-hidden bg-white">
+                      {tierCount > 0 && <div className="border border-gray-200 rounded-lg overflow-hidden bg-white">
                         <div className="px-3 py-2 bg-gray-100 border-b border-gray-200"><p className="text-xs font-semibold text-gray-700">Precios de venta</p></div>
                         <div className="hidden sm:grid sm:grid-cols-3 gap-3 px-3 py-1.5 bg-gray-50 border-b border-gray-100 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
                           <span>Tipo de precio</span><span>Margen (%)</span><span>Precio por unidad</span>
@@ -1003,7 +1010,7 @@ export function PurchaseEditPage() {
                             </div>
                           ))}
                         </div>
-                      </div>
+                      </div>}
 
                       {editable && (
                         <div>
@@ -1025,7 +1032,7 @@ export function PurchaseEditPage() {
           {!showAddItem ? (
             <button
               type="button"
-              onClick={() => setShowAddItem(true)}
+              onClick={() => { setNewItem({ ...emptyNewItem(), ...purchaseMarkups(sortedTiers) }); setShowAddItem(true); }}
               className="flex items-center gap-2 text-sm text-primary-600 hover:text-primary-800 font-medium py-1 transition"
             >
               <Plus size={14} /> Agregar producto
@@ -1254,7 +1261,7 @@ export function PurchaseEditPage() {
                 )}
 
                 {/* Precios de venta */}
-                {(() => {
+                {tierCount > 0 && (() => {
                   const floorPrice = newItem.costoAdquisicion > 0 ? Math.round(newItem.costoAdquisicion * (1 + newItem.minMarginPercent / 100) * 100) / 100 : 0;
                   const utilidad = newItem.precioVenta > 0 ? Math.round((newItem.precioVenta * 0.985 - newItem.costoAdquisicion) * 100) / 100 : 0;
                   const utilidadMinorista = newItem.precioMinorista > 0 ? Math.round((newItem.precioMinorista * 0.985 - newItem.costoAdquisicion) * 100) / 100 : 0;
@@ -1298,7 +1305,7 @@ export function PurchaseEditPage() {
                               value={newItem.markupPercent || ''}
                               onChange={e => updateNewItem('markupPercent', parseFloat(e.target.value) || 0)}
                               className={`w-full px-3 py-2 border rounded-lg text-sm ${newItem.precioVentaMode === 'direct' ? 'bg-blue-50 border-blue-200 text-blue-700' : 'border-gray-200'}`}
-                              placeholder="20"
+                              placeholder="0"
                             />
                           </div>
                           <div>
@@ -1337,7 +1344,7 @@ export function PurchaseEditPage() {
                               value={newItem.markupMinoristaPercent || ''}
                               onChange={e => updateNewItem('markupMinoristaPercent', parseFloat(e.target.value) || 0)}
                               className={`w-full px-3 py-2 border rounded-lg text-sm ${newItem.precioMinoristaMode === 'direct' ? 'bg-blue-50 border-blue-200 text-blue-700' : 'border-gray-200'}`}
-                              placeholder="15"
+                              placeholder="0"
                             />
                           </div>
                           <div>
@@ -1376,7 +1383,7 @@ export function PurchaseEditPage() {
                               value={newItem.markupEspecialPercent || ''}
                               onChange={e => updateNewItem('markupEspecialPercent', parseFloat(e.target.value) || 0)}
                               className={`w-full px-3 py-2 border rounded-lg text-sm ${newItem.precioEspecialMode === 'direct' ? 'bg-blue-50 border-blue-200 text-blue-700' : 'border-gray-200'}`}
-                              placeholder="10"
+                              placeholder="0"
                             />
                           </div>
                           <div>

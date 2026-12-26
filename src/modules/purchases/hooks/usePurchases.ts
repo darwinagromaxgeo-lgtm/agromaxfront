@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { purchaseService } from '../services/purchaseService';
+import { purchaseService, type EditPurchaseItemsInput } from '../services/purchaseService';
 import toast from 'react-hot-toast';
 
 export function usePurchases(params?: any) {
@@ -76,7 +76,7 @@ export function useUpdatePurchase() {
 export function useEditPurchaseItems() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: { companyId: string; edits?: any[]; additions?: any[]; bonificationAdditions?: any[] } }) =>
+    mutationFn: ({ id, data }: { id: string; data: EditPurchaseItemsInput }) =>
       purchaseService.editItems(id, data),
     onSuccess: (data, vars) => {
       if (data) qc.setQueryData(['purchase', vars.id], data);
