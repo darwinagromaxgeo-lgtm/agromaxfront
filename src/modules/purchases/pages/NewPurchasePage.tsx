@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useUnsavedChanges } from '../../../shared/hooks/useUnsavedChanges';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useCreatePurchase } from '../hooks/usePurchases';
@@ -16,7 +16,7 @@ import { Modal } from '../../../shared/components/Modal';
 import { SearchableSelect } from '../../../shared/components/SearchableSelect';
 import {
   ArrowLeft, ShoppingCart, Trash2, Search, Loader2, DollarSign, PackagePlus,
-  FileText, CopyIcon, Dices, Wand2, Building2, Users, CreditCard, Package, Gift, ClipboardCheck, AlertTriangle,
+  FileText, CopyIcon, Dices, Wand2, Building2, Users, CreditCard, Package, Gift, ClipboardCheck, AlertTriangle, Plus,
 } from 'lucide-react';
 import type { Company, Product, Category } from '../../../shared/types';
 import toast from 'react-hot-toast';
@@ -160,6 +160,15 @@ export function NewPurchasePage() {
     documentNumber: '',
     issueDate: today,
   });
+  const lastProductSearch = useRef<HTMLDivElement>(null);
+  const focusAddedProduct = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusAddedProduct.current) return;
+    focusAddedProduct.current = false;
+    const input = lastProductSearch.current?.querySelector('input');
+    input?.scrollIntoView({ block: 'center' });
+    input?.focus({ preventScroll: true });
+  }, [form.items.length]);
   const [exchangeRate, setExchangeRate] = useState<number | null>(null);
   const [exchangeRateDate, setExchangeRateDate] = useState('');
   const [supplierLocked, setSupplierLocked] = useState(false);
@@ -228,7 +237,10 @@ export function NewPurchasePage() {
   const companyList = Array.isArray(companies) ? companies : [];
   const products = productsData?.data || [];
 
-  const addItem = () => setForm(prev => ({ ...prev, items: [...prev.items, emptyItem()] }));
+  const addItem = () => {
+    focusAddedProduct.current = true;
+    setForm(prev => ({ ...prev, items: [...prev.items, emptyItem()] }));
+  };
   const repeatFromPrev = (idx: number, field: 'lotNumber' | 'expirationDate') => {
     if (idx === 0) return;
     setForm(prev => {
@@ -562,7 +574,7 @@ export function NewPurchasePage() {
   };
 
   return (
-    <div className="pb-28 lg:pb-24">
+    <div className="pb-36 lg:pb-24">
       {/* Header */}
       <div className="flex items-center gap-3 mb-6">
         <Link to="/purchases" className="p-2 rounded-lg hover:bg-gray-100 text-gray-600" title="Volver">
@@ -927,9 +939,6 @@ export function NewPurchasePage() {
 
         {/* Productos */}
         <SectionCard title={`Productos (${form.items.length})`} icon={Package}>
-          <div className="flex items-center justify-end mb-3">
-            <button type="button" onClick={addItem} className="text-sm text-primary-600 hover:text-primary-800 font-medium">+ Agregar producto</button>
-          </div>
           <div className="space-y-4">
             {form.items.map((item, idx) => {
               const product = products.find((p: Product) => p.id === item.productId);
@@ -957,7 +966,7 @@ export function NewPurchasePage() {
                     <div className="col-span-12 sm:col-span-5">
                       <label className="block text-xs text-gray-500 mb-1">Producto</label>
                       <div className="flex gap-1">
-                        <div className="flex-1">
+                        <div ref={idx === form.items.length - 1 ? lastProductSearch : undefined} className="flex-1">
                           <SearchableSelect
                             options={products.map((p: Product) => ({ value: p.id, label: p.name }))}
                             value={item.productId}
@@ -1279,12 +1288,17 @@ export function NewPurchasePage() {
 
         {/* Barra de acciones sticky */}
         <div className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] lg:bottom-0 left-0 right-0 lg:left-64 bg-white border-t border-gray-200 px-4 lg:px-8 pt-3 pb-7 lg:pb-3 z-40 shadow-[0_-2px_8px_rgba(0,0,0,0.04)]">
-          <div className="flex items-center justify-between gap-3 max-w-full">
-            <div className="text-xs text-gray-500 hidden sm:block">
-              {form.items.length} producto{form.items.length !== 1 ? 's' : ''}
-              {creditTotal > 0 && <> · Total <span className="font-semibold text-gray-700">S/ {creditTotal.toFixed(2)}</span></>}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+            <div className="flex items-center justify-between gap-3 sm:justify-start">
+              <button type="button" onClick={addItem} className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm font-semibold text-primary-800 hover:bg-primary-100">
+                <Plus size={16} aria-hidden="true" /> Agregar producto
+              </button>
+              <div className="text-xs text-gray-500">
+                {form.items.length} producto{form.items.length !== 1 ? 's' : ''}
+                {creditTotal > 0 && <span className="hidden sm:inline"> · Total <span className="font-semibold text-gray-700">S/ {creditTotal.toFixed(2)}</span></span>}
+              </div>
             </div>
-            <div className="flex gap-2 ml-auto">
+            <div className="flex shrink-0 justify-end gap-2">
               <Link to="/purchases" className="px-4 py-2.5 text-sm text-gray-600 hover:text-gray-800 font-medium">Cancelar</Link>
               <button type="submit" disabled={!hasValidTotal || createPurchase.isPending || convertOrder.isPending} className="px-6 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium disabled:opacity-50 disabled:cursor-not-allowed text-sm">
                 {createPurchase.isPending || convertOrder.isPending ? 'Registrando...' : isHistorical ? 'Registrar Factura Histórica' : 'Registrar Compra'}
